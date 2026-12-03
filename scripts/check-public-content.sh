@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fails when published content names a customer, links the private repository, or exposes internal
-# source paths, infrastructure or hostnames. Prints the number of files scanned so an empty scan is visible.
+# source paths, infrastructure or hostnames, or the kreuzberg.dev domain, which is not presented publicly.
+# Prints the number of files scanned so an empty scan is visible.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -32,6 +33,7 @@ patterns=(
   'GA4_(MEASUREMENT_ID|API_SECRET)'
   'XBERG_INTERNAL_EMAIL_DOMAINS'
   'pay-per-page'
+  'kreuzberg[.-]dev'
 )
 
 files=()
