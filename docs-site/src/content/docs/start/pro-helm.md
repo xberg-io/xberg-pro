@@ -25,7 +25,7 @@ To upgrade an existing installation, use [Upgrades and migrations](/operate/upgr
 - Kubernetes 1.29 or newer within [Helm's support matrix](https://helm.sh/docs/topics/version_skew/), with `amd64` or `arm64` nodes.
 - PostgreSQL 15 to 18 with the pgvector (`vector`) extension, version 0.8.0 or newer. The install machine must reach it.
 - `psql` and the GNU `timeout` command on the install machine, for the database bootstrap.
-- A Pro license token and a commercial license to run the Pro image. See [Licensing](/reference/licensing/). Contact [contact@xberg.io](mailto:contact@xberg.io) if you do not have them.
+- A Pro license token and a license to run the Pro image. [Start a 30-day trial](/start/trial/) to get a token by email. For a commercial license, contact [contact@xberg.io](mailto:contact@xberg.io). See [Licensing](/reference/licensing/).
 - Cluster nodes that can pull `ghcr.io/xberg-io/xberg-pro` anonymously, or an authorized mirror.
 - An ingress controller if you expose Pro externally. Use at most one of `ingress`, `gke.ingress` or `istio`.
 

@@ -1,0 +1,98 @@
+---
+title: Start your 30-day trial
+description: Get a trial license token for Xberg Pro, run Pro with it, check the license and see what happens when the trial ends.
+sidebar:
+  order: 0
+---
+
+import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
+
+The trial gives you the full Xberg Pro product for 30 days. You request a license token on [xberg.io](https://xberg.io), set it as `XBERG_LICENSE_KEY` and install Pro with one of the standard guides.
+
+## What the trial includes
+
+- Plan `trial`, valid for 30 days, followed by a 7-day grace period.
+- One license for development, staging and production. Run the same token in every environment you own.
+- Every Pro capability. Pro is not feature-tiered by license. See [Licensing](/reference/licensing/).
+- Offline verification. Pro checks the token against the key baked into the image and makes no network call, so air-gapped hosts work.
+
+## 1. Get the license
+
+Open [xberg.io](https://xberg.io), choose **Start 30-Day Evaluation** and enter your work email and company. The token arrives by email. It is also attached as `xberg-license.txt`.
+
+Treat the token as a secret. Do not commit it.
+
+## 2. Choose how to run Pro
+
+<Tabs>
+<TabItem label="Docker Compose">
+
+Best for one host. Pro runs next to PostgreSQL with pgvector, and the guide ends with a first API key. Follow [Install Xberg Pro with Docker Compose](/start/pro-docker/). In short:
+
+1. Download the public Helm chart to get the install files and the image digest.
+2. Generate the nine database passwords and write your token into `.env.pro`.
+3. Save the Compose file and start the stack.
+
+</TabItem>
+<TabItem label="Helm">
+
+Best for Kubernetes. Pro runs as a StatefulSet against your own pgvector-enabled PostgreSQL. Follow [Install Xberg Pro with Helm](/start/pro-helm/). In short:
+
+1. Download the chart and bootstrap the database.
+2. Store your token in the `xberg-pro-secrets` Secret.
+3. Configure the values file and run `helm install`.
+
+</TabItem>
+<TabItem label="Single container">
+
+Pro does not run as a bare `docker run` container. It needs PostgreSQL with nine separate role logins, a schema bootstrap and a post-start step, which the Compose guide provides. Use the Docker Compose tab, even for a one-machine trial.
+
+</TabItem>
+</Tabs>
+
+## 3. Set `XBERG_LICENSE_KEY`
+
+Pro reads the token from the `XBERG_LICENSE_KEY` environment variable. The value must be the exact token, without a trailing newline.
+
+- **Docker Compose.** Before you generate `.env.pro`, export the token. Strip line endings if you read it from the attachment:
+
+  ```shell
+  export XBERG_LICENSE_KEY=$(tr -d '\r\n' < xberg-license.txt)
+  ```
+
+  The credentials command in [step 2 of the Compose guide](/start/pro-docker/#2-generate-credentials) writes it to `.env.pro`.
+
+- **Helm.** The Secret command in [Secrets](/start/pro-helm/#secrets) reads the token from a file and removes CR and LF bytes. Set `license_file` to the path of `xberg-license.txt`.
+
+Without a valid token, Pro exits with code 78 and names the cause in the log.
+
+## 4. Check the license
+
+Once Pro is running, read the license state with the admin key. This is the check from [step 5 of the Compose guide](/start/pro-docker/#5-check-the-license):
+
+```shell
+export XBERG_ADMIN_KEY=$(grep '^XBERG_ADMIN_KEY=' .env.pro | cut -d= -f2-)
+curl --fail -H "Authorization: Bearer $XBERG_ADMIN_KEY" http://localhost:8080/v1/license
+```
+
+On Helm, use the `XBERG_ADMIN_KEY` you put in `xberg-pro-secrets` and the port-forwarded URL from the [verification step](/start/pro-helm/#verification).
+
+The response shows the licensee, plan `trial`, expiry, grace window and days remaining.
+
+<Aside>
+Pro logs a warning at 30 days and at 7 days before expiry. A fresh 30-day trial is already at the 30-day mark, so you see the warning in the first logs. It is expected and does not mean anything is wrong.
+</Aside>
+
+## 5. When the trial ends
+
+| Time                   | What happens                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------- |
+| Days 1 to 30           | Pro serves normally.                                                                |
+| Days 31 to 37 (grace)  | Pro keeps serving and logs a warning every hour.                                    |
+| After the grace period | Pro stops accepting new work, drains work in flight and exits with a non-zero code. |
+
+Pro re-evaluates the license every hour, so a running instance observes the transition without a restart.
+
+To continue, contact [contact@xberg.io](mailto:contact@xberg.io) for a commercial license. You receive a new token. Set `XBERG_LICENSE_KEY` to it and restart Pro. Pro reads the variable at boot, so a restart is required. See [Licensing](/reference/licensing/#renewal).
+
+After the install, continue with the [quickstart](/start/quickstart/).

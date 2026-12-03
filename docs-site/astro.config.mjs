@@ -41,6 +41,7 @@ export default defineConfig({
           {
             label: "Get Started",
             items: [
+              { label: "Start your 30-day trial", slug: "start/trial" },
               { label: "Pro with Docker Compose", slug: "start/pro-docker" },
               { label: "Pro on Kubernetes", slug: "start/pro-helm" },
               { label: "Enterprise on Kubernetes", slug: "start/enterprise-helm" },

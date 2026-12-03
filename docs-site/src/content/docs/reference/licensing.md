@@ -19,13 +19,13 @@ The token grants the whole product. Pro is not feature-tiered by license: once a
 
 ## A valid license is required to start
 
-Pro refuses to start without a valid license that is unexpired or within its grace window. Pro has no free tier, no evaluation mode and no degraded-but-running state for a missing or bad license. An absent, malformed or beyond-grace token stops the process with exit code 78 and a message in the logs that names the cause.
+Pro refuses to start without a valid license that is unexpired or within its grace window. Pro has no free tier, no unlicensed evaluation mode and no degraded-but-running state for a missing or bad license. An absent, malformed or beyond-grace token stops the process with exit code 78 and a message in the logs that names the cause.
 
 This is a deliberate trade of availability for enforceability: a license fault becomes a customer outage. The lifecycle below and the pre-flight verification tool exist to keep that outage from being a surprise.
 
 ## Lifecycle: 180 days, then a grace window, then stop
 
-Every token is issued for 180 days. The grace period is carried in the token as the `grace_days` claim rather than compiled into the binary, so it can change per issuance without a format break. Issuance currently sets it to 30 days, but read your own token's `GET /v1/license` response (or `xberg-admin license verify`) instead of assuming 30. Pro rejects a token whose `grace_days` exceeds 365. Pro re-evaluates the license state hourly against the wall clock, so an instance running across its expiry observes the transition without a restart.
+Every commercial token is issued for 180 days; [trial tokens](#trial-licenses) run for 30. The grace period is carried in the token as the `grace_days` claim rather than compiled into the binary, so it can change per issuance without a format break. Issuance currently sets it to 30 days, but read your own token's `GET /v1/license` response (or `xberg-admin license verify`) instead of assuming 30. Pro rejects a token whose `grace_days` exceeds 365. Pro re-evaluates the license state hourly against the wall clock, so an instance running across its expiry observes the transition without a restart.
 
 | State                                          | What happens                                                                  | What you see                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,6 +34,12 @@ Every token is issued for 180 days. The grace period is carried in the token as 
 | Beyond grace, invalid or absent                | Stops accepting new work, drains work already in flight, then exits non-zero. | In Kubernetes this renders as a crash loop. The reason is in the pod logs.                                                                                                                                                                                                                      |
 
 Grace exists because the most likely cause of an expired license is a missed renewal, not unlicensed use. Draining rather than aborting means a lapse never destroys work that was already running. Grace does not remove the eventual stop. It gives you the token's `grace_days` of warned runway to fix it.
+
+## Trial licenses
+
+A self-service trial is requested on [xberg.io](https://xberg.io) and the token arrives by email. It uses the plan `trial` and is valid for 30 days, followed by a 7-day grace period, instead of the 180-day lifecycle above. One trial license covers development, staging and production for the licensee. Verification, the exit code 78 behavior and the stop after grace work as described on this page.
+
+Pro logs expiry warnings at 30 and 7 days remaining, so a new trial warns immediately. After the grace period Pro stops. To continue, contact [contact@xberg.io](mailto:contact@xberg.io) for a commercial license, set `XBERG_LICENSE_KEY` to the new token and restart. See [Start your 30-day trial](/start/trial/).
 
 ## Verify a token before you deploy it
 
