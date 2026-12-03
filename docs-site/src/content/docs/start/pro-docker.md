@@ -23,7 +23,7 @@ The install has six steps. Each step ends with a check. Do not continue until th
 - A Linux or macOS host with Docker Engine and the Compose plugin, plus `curl`, `jq` and OpenSSL.
 - [Helm](https://helm.sh/docs/intro/install/) 3.8 or newer, used once to download the install files. It needs no cluster.
 - Disk for the `/data` volume. Model and result caches take about 20 GiB of it, and accepted documents and results are retained with the corpus.
-- A Pro license token from Xberg. Contact [contact@xberg.io](mailto:contact@xberg.io) if you do not have one. See [Licensing](/reference/licensing/).
+- A Pro license token from Xberg. [Start a 30-day trial](/start/trial/) to get one by email. For a commercial license, contact [contact@xberg.io](mailto:contact@xberg.io). See [Licensing](/reference/licensing/).
 - Internet access to `ghcr.io` and `us-central1-docker.pkg.dev`. Both are public and need no login. The container refuses to start without a valid license.
 
 The Pro image is published for `linux/amd64` and `linux/arm64`.
