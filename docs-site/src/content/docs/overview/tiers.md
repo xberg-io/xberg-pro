@@ -33,7 +33,7 @@ Identical in every tier.
 | Capability                                              | Core | Pro | Enterprise |
 | ------------------------------------------------------- | ---- | --- | ---------- |
 | 107 file formats, 141 extensions                        | Yes  | Yes | Yes        |
-| 371 programming languages (tree-sitter) <sup>1</sup>    | Yes  | Yes | Yes        |
+| 426 programming languages (tree-sitter) <sup>1</sup>    | Yes  | Yes | Yes        |
 | OCR: Tesseract, PaddleOCR, EasyOCR, vision models       | Yes  | Yes | Yes        |
 | Layout and table models, formula recognition            | Yes  | Yes | Yes        |
 | Tables, metadata, schema-driven structured extraction   | Yes  | Yes | Yes        |
