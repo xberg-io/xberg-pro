@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Xberg Pro and Xberg Enterprise are built on [Xberg Core](https://docs.xberg.io), the open-source document intelligence engine. Documents go in over REST. Text, tables and metadata come out through polling or [webhooks](/guides/webhooks/). Both products expose the same extraction API, so the layer behind it is the only thing that differs.
+Xberg Pro and Xberg Enterprise are built on [Xberg Core](https://docs.xberg.io), the open-source document intelligence engine. Documents go in over REST. Text, tables and metadata come out through polling or [webhooks](/guides/webhooks/). Both products share the core extraction and job APIs.
 
 ## Request flow
 
@@ -20,15 +20,15 @@ Client                API                 Queue              Worker
   |                    |                    |                   | extract
   |                    |                    |<--- result -------|
   | GET /v1/jobs/{id}  |                    |                   |
-  |------------------->| read result        |                   |
-  |<-------------------| 200 + result       |                   |
+  |------------------->| read job status    |                   |
+  |<-------------------| 200 + job status   |                   |
 ```
 
-Poll for quick scripts and use webhooks in production. See the [quickstart](/start/quickstart/).
+Fetch extracted content from `GET /v1/jobs/{id}/result` after the job completes. Poll for quick scripts and use webhooks in production. See the [quickstart](/start/quickstart/).
 
 ## Xberg Pro
 
-Pro runs as a single container next to PostgreSQL and your object storage.
+Pro packages the API and worker pool in one container image. Deploy it alongside PostgreSQL and your object storage.
 
 - **Dispatch.** Jobs run in-process against a bounded worker pool, with no message bus.
 - **State.** PostgreSQL holds job metadata, projects, API keys and the audit log. It also stores RAG chunks and vectors through pgvector.
@@ -37,7 +37,7 @@ Pro runs as a single container next to PostgreSQL and your object storage.
 - **Webhooks.** Callback delivery is asynchronous, with bounded retries.
 - **License.** A signed license is required to start. See [Licensing](/reference/licensing/).
 
-The container serves the REST API, the web console and metrics. Pro scales vertically: give the node more cores.
+The container serves the REST API, web console and metrics. Pro defaults to one instance, which you can scale vertically. [Replicated Helm deployments](/start/pro-helm/#run-pro-with-multiple-replicas) run multiple instances sharing PostgreSQL and object storage.
 
 ## Xberg Enterprise
 
@@ -66,11 +66,11 @@ Submit URLs, bytes or both to `POST /v1/extract`. The worker fetches URLs with [
 
 ## Tier comparison
 
-|              | Pro                            | Enterprise                              |
-| ------------ | ------------------------------ | --------------------------------------- |
-| Deployment   | One container plus PostgreSQL  | Helm umbrella chart on Kubernetes       |
-| Job dispatch | In-process worker pool         | NATS JetStream with distributed workers |
-| Scaling      | Vertical                       | Horizontal, autoscaled on queue depth   |
-| Isolation    | Row-level security per project | Row-level security per project          |
+|              | Pro                                       | Enterprise                              |
+| ------------ | ----------------------------------------- | --------------------------------------- |
+| Deployment   | One or more Pro instances plus PostgreSQL | Helm umbrella chart on Kubernetes       |
+| Job dispatch | In-process worker pool                    | NATS JetStream with distributed workers |
+| Scaling      | Vertical or fixed replicas                | Horizontal, autoscaled on queue depth   |
+| Isolation    | Row-level security per project            | Row-level security per project          |
 
 The extraction engine, which covers 107 formats, is identical across Core, Pro and Enterprise. See [Core, Pro and Enterprise](/overview/tiers/).

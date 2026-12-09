@@ -420,7 +420,7 @@ Compose sets the minimum Pro needs. Add other variables under the `pro` service'
 | `PRO_PUBLIC_API_URL`                 | The externally reachable origin of the API. Required for presigned uploads |
 | `CORS_ALLOWED_ORIGINS`               | Browser origins allowed to call the API. Empty sends no CORS headers       |
 | `PRO_MAX_CONCURRENCY`                | Maximum concurrent extraction tasks                                        |
-| `PRO_MAX_UPLOAD_BYTES`               | Request body limit. The default is 100 MiB                                 |
+| `PRO_MAX_UPLOAD_BYTES`               | Maximum decoded bytes per document. The default is 100 MiB                 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`        | Turns on OTLP export of traces, logs and metrics                           |
 | `XBERG_PRO_CONFIG_FILE`              | Path of an optional TOML file, mounted into the container                  |
 

@@ -27,6 +27,10 @@ On Enterprise, the chart sets the variable on every service from `global.observa
 
 Neither chart ships a collector. Deploy the upstream OpenTelemetry Collector, or a distribution of it, and configure its receivers and exporters directly. The charts include `ServiceMonitor` support for clusters that run the Prometheus Operator.
 
+## Result upload errors after cancellation
+
+Pro can log `Failed to upload result` with the reason `retention result processing owner is no longer live` when an in-flight attempt reaches result upload after cancellation. Check `GET /v1/jobs/{id}` for the job in the log. If its status is `cancelled`, the result write was refused as expected. Processing lease expiry can produce the same message, so investigate it for jobs in other states.
+
 ## Grafana LGTM stack
 
 The simplest path combines Loki (logs), Mimir (metrics) and Tempo (traces):

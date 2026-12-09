@@ -494,21 +494,26 @@ An installation from before chart 0.7 has no initialized schema bridge, so its f
 
 ## Run Pro with multiple replicas
 
-Use `deployment.mode=replicated` for extraction-only Pro with 2 to 32 replicas per generation, on distinct nodes. A replicated generation needs:
+Set `deployment.mode=replicated` to run 2 to 32 Pro replicas per generation on distinct nodes. Replicas share an external PostgreSQL service and object storage, require API authentication, and use `persistence.enabled=false` on generation releases. Pin the platform image manifest and match its architecture in `nodeSelector`.
 
-- An external PostgreSQL service and a shared AWS S3, Google Cloud Storage or Azure Blob namespace.
-- Required API authentication, `dataPolicy=extraction_only`, and Pro RAG and Auto-Tune disabled.
-- `persistence.enabled=false` and `migrations.enabled=false` on the generation releases. Plan database maintenance separately, at installation scope.
-- A customer-managed layer-7 upstream whose connection draining you verified, before you set `deployment.traffic.connectionDrainingConfirmed=true`.
+Choose the profile that fits your workload:
 
-To deploy:
+| Profile                    | Requirements                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Standard native GitOps     | Set `dataPolicy: standard`, `deployment.adapter: native`, `deployment.nativeGitOps.enabled: true` and `deployment.storageWriteProtocol: 2`. RAG and Auto-Tune can remain enabled with the appropriate license entitlements. Follow the native GitOps guide in the [chart archive](/operate/helm-distribution/) for storage requirements and rollout instructions. |
+| Restricted extraction-only | Set `dataPolicy: extraction_only` and disable RAG, Auto-Tune and extraction cache reuse. Use shared AWS S3, Google Cloud Storage or Azure Blob.                                                                                                                                                                                                                   |
+
+For the restricted extraction-only profile, set `migrations.enabled=false` on generation releases and plan database maintenance at installation scope. Verify connection draining on your layer-7 upstream before setting `deployment.traffic.connectionDrainingConfirmed=true`.
+
+To deploy the restricted profile:
 
 1. Register the installation, qualify cross-Pod storage, admit the generation and verify serving readiness with the [deployment operator](/operate/deployment-operator/) before you route traffic.
 2. On native Kubernetes, set `deployment.adapter=native` and install each immutable generation as its own Helm release, with the registered installation and generation IDs, the storage namespace identity and the configuration and policy digests.
-3. Pin the platform image manifest and match its architecture in `nodeSelector`.
-4. With a separately installed Argo Rollouts controller, set `deployment.adapter=argo-rollouts` and `deployment.argo.publishOnly=true` instead. The chart publishes the desired generation, and the installation operator creates the Rollout and manages the public Service.
+3. With a separately installed Argo Rollouts controller, set `deployment.adapter=argo-rollouts` and `deployment.argo.publishOnly=true` instead. The chart publishes the desired generation, and the installation operator creates the Rollout and manages the public Service.
 
 An existing filesystem-backed singleton stays a singleton on upgrade. Plan a separate move to shared storage and a verified Service handoff before you route traffic to a replicated generation. Replicated deployments exclude PVC-backed models and arbitrary sidecar or service-account token injection. EKS Pod Identity and IRSA credentials work through the AWS storage profile.
+
+The authenticated request rate limit is local to each serving pod. See [HTTP timeouts and rate limits](/reference/pro-configuration/#http-timeouts-and-rate-limits) when sizing the limit for replica loss.
 
 ## Clean up abandoned S3 inputs
 

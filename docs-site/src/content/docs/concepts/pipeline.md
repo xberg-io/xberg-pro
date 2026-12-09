@@ -50,8 +50,8 @@ curl -X POST https://xberg.example.com/v1/extract \
 
 Limits and exceptions:
 
-- A single `POST /v1/extract` call carries at most 10 documents on Pro and Enterprise. An eleventh gets a `400`.
-- To hand off more in one round trip, presign them with `POST /v1/uploads/presign`. A presign batch holds at most 100 documents.
+- A single `POST /v1/extract` call accepts up to 10 documents inline or by integration reference on Pro and Enterprise. An eleventh gets a `400`. The cap bounds request memory and how many jobs one request can start.
+- A staged upload batch holds up to 100 documents. Presign the metadata, upload each file to its returned URL, then confirm the batch. See [Submit several files](/start/quickstart/#submit-several-files) for the workflow.
 - Audio and video are rejected on both tiers, before any bytes upload. Use Core when you need transcription.
 
 The worker extracts text, tables and metadata. For code files, tree-sitter grammars provide code-aware chunking. The output shape matches Core: `content`, `metadata`, and optionally `tables` and `chunks`.
