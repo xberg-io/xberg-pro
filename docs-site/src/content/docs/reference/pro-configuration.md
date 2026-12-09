@@ -57,15 +57,15 @@ To rotate the maintenance login, create a new `LOGIN INHERIT` role without super
 
 Pick a provider with `STORAGE_PROVIDER`, then set the provider's credentials. See [Storage](/operate/storage/) for sizing and layout.
 
-| Variable                     | Default | Description                                                                                                                                                                            |
-| ---------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STORAGE_ROOT`               | none    | Path prefix inside the bucket. For `fs`, it replaces `STORAGE_FS_ROOT` instead of nesting under it.                                                                                    |
-| `STORAGE_REGION`             | none    | Cloud region, where the provider needs one.                                                                                                                                            |
-| `STORAGE_PRESIGN_TTL_SECS`   | 3600    | Lifetime of presigned URLs in seconds.                                                                                                                                                 |
-| `STORAGE_ENDPOINT_ALLOWLIST` | none    | Comma-separated host names. Required when you set `GCS_ENDPOINT`, `S3_ENDPOINT` or `AZURE_ENDPOINT`.                                                                                   |
-| `PRO_PUBLIC_API_URL`         | none    | Externally reachable origin of the API, such as `https://api.example.com`. Required for `/v1/uploads/presign` on `fs` storage. Credentials, paths, queries and fragments are rejected. |
+| Variable                     | Default | Description                                                                                                                                                                                                                                    |
+| ---------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STORAGE_ROOT`               | none    | Path prefix inside the bucket. For `fs`, it replaces `STORAGE_FS_ROOT` instead of nesting under it.                                                                                                                                            |
+| `STORAGE_REGION`             | none    | Cloud region, where the provider needs one.                                                                                                                                                                                                    |
+| `STORAGE_PRESIGN_TTL_SECS`   | 3600    | Lifetime of presigned URLs in seconds.                                                                                                                                                                                                         |
+| `STORAGE_ENDPOINT_ALLOWLIST` | none    | Comma-separated host names. Required when you set `GCS_ENDPOINT`, `S3_ENDPOINT` or `AZURE_ENDPOINT`.                                                                                                                                           |
+| `PRO_PUBLIC_API_URL`         | none    | Externally reachable origin of the API, such as `https://api.example.com`. Required for `/v1/uploads/presign` with every storage provider. Pro issues one-use PUT URLs on this origin. Credentials, paths, queries and fragments are rejected. |
 
-With `fs` storage, Pro builds upload URLs from `PRO_PUBLIC_API_URL` and never from the request host or forwarded headers. Cloud providers use their own signed upload URLs. An upload URL expires and accepts one `PUT`. Confirming an upload snapshots the bytes before jobs are created, so changing the staged object afterwards cannot alter an accepted job. Retrying a confirmation returns the same job IDs. A concurrent confirmation can return `409` while the first is still running.
+Pro builds upload URLs from `PRO_PUBLIC_API_URL` for all storage providers. The origin comes from configuration. An upload URL expires and accepts one `PUT`. Confirming an upload snapshots the bytes before jobs are created, so changing the staged object afterwards cannot alter an accepted job. Retrying a confirmation returns the same job IDs. A concurrent confirmation can return `409` while the first is still running.
 
 ### Storage provider-specific
 
@@ -79,10 +79,12 @@ Set only the group that matches `STORAGE_PROVIDER`.
 
 #### GCS
 
-| Variable         | Default | Description                                                                                                                     |
-| ---------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `GCS_CREDENTIAL` | empty   | Service account JSON (base64) or a key file path. Empty uses Application Default Credentials, such as Workload Identity on GKE. |
-| `GCS_ENDPOINT`   | none    | Endpoint override for an emulator or proxy. It disables request signing and presigned URLs. Do not set it to an empty string.   |
+| Variable         | Default | Description                                                                                                                                                                                       |
+| ---------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GCS_CREDENTIAL` | empty   | Service account JSON (base64) or a key file path. Empty uses Application Default Credentials, such as Workload Identity on GKE.                                                                   |
+| `GCS_ENDPOINT`   | none    | Endpoint override for an emulator or proxy. Pro sends ordinary storage reads and writes unsigned. Storage-issued signed URLs require an explicit service account signing key in `GCS_CREDENTIAL`. |
+
+See [GCS credentials for custom endpoints](/operate/storage/#gcs-credentials-for-custom-endpoints).
 
 #### S3
 
@@ -212,12 +214,14 @@ Defaults suit a small single node. Change these to size the instance, set listen
 | `PRO_METRICS_ADDR`         | `0.0.0.0:9090`     | Prometheus `/metrics` listen address.                                                                                                                                                                                                                                |
 | `PRO_MAX_CONCURRENCY`      | `min(CPUs, 8)` / 4 | Documents extracted at once. `0` derives it from the CPU count, capped at 8. Each running document holds a slot, so long jobs queue the rest.                                                                                                                        |
 | `PRO_ENGINE_MAX_THREADS`   | from CPU quota     | Extraction thread budget shared by all running documents. Pro derives it from the container CPU quota, or all logical CPUs when there is no quota. An explicit value must be at least 1. Memory grows with each thread, so raise the container memory limit with it. |
-| `PRO_MAX_UPLOAD_BYTES`     | 104857600          | Largest document accepted, in bytes (100 MiB). A base64 JSON request carries roughly 75 MiB of raw document at this value.                                                                                                                                           |
-| `PRO_RAW_BODY_LIMIT_BYTES` | derived            | Raw request body ceiling. Derived from `PRO_MAX_UPLOAD_BYTES` plus base64 overhead. Set it only to pin the limit. Pro rejects values far out of proportion to `PRO_MAX_UPLOAD_BYTES`.                                                                                |
+| `PRO_MAX_UPLOAD_BYTES`     | 104857600          | Maximum bytes per document after decoding (100 MiB). The project file-size limit can be lower.                                                                                                                                                                       |
+| `PRO_RAW_BODY_LIMIT_BYTES` | derived            | Byte limit for the entire request body. Defaults to `PRO_MAX_UPLOAD_BYTES` expanded for base64, plus room for the request envelope.                                                                                                                                  |
 | `MAINTENANCE_DB_POOL_SIZE` | 16                 | Connections in the maintenance pool. Must be above 0.                                                                                                                                                                                                                |
 | `CORS_ALLOWED_ORIGINS`     | empty              | Comma-separated browser origins (`scheme://host[:port]`) allowed to call the API. Empty sends no CORS headers, which suits the bundled UI. `*` allows any origin and is for local development only.                                                                  |
 | `PRO_TRUSTED_PROXY_CIDRS`  | empty              | Reverse-proxy CIDRs trusted to supply the client IP. The OAuth callback and the login rate limit use that IP. Set it together with `PRO_TRUSTED_PROXY_HOPS`.                                                                                                         |
 | `PRO_TRUSTED_PROXY_HOPS`   | empty              | Number of trusted proxy hops, including the direct peer. At least 1.                                                                                                                                                                                                 |
+
+The direct extraction endpoint accepts at most 10 documents per request. This fixed limit bounds how many jobs one request can create while Pro holds the batch in memory. Both byte limits also apply. See [batch uploads](/start/quickstart/#submit-several-files).
 
 ### HTTP timeouts and rate limits
 
@@ -231,6 +235,12 @@ Defaults suit a small single node. Change these to size the instance, set listen
 | `LOGIN_RATE_LIMIT_PER_SECS`          | 60      | Refill window for the login limit.                                                                                                                                                                                |
 | `ACCOUNT_DELETE_RATE_LIMIT_BURST`    | 5       | Per-client-IP burst on `DELETE /auth/account`.                                                                                                                                                                    |
 | `ACCOUNT_DELETE_RATE_LIMIT_PER_SECS` | 60      | Refill window for the account deletion limit.                                                                                                                                                                     |
+
+Each Pro pod maintains its own rate-limit bucket for each authenticated caller. The caller is the API key for API-key requests and the user for signed-in sessions. Authenticated requests from that caller share the bucket, including uploads, status polls, result fetches and job cancellations. Login and account deletion have separate limits keyed by client IP.
+
+The default bucket holds 300 requests and refills at five requests per second. Set `configMap.RATE_LIMIT_BURST` and `configMap.RATE_LIMIT_PER_SECS` in Helm to change the burst and refill window for every caller. Size the refill rate for the traffic a single pod may receive, including when another pod is unavailable. Test changes with your workload and watch API latency, database pool saturation and error rates.
+
+A rejected request returns `429 rate_limited` with `Retry-After` in seconds. See [job cancellation and retries](/start/quickstart/#list-and-cancel-jobs) for how to handle a rejected cancel.
 
 ### Webhooks and crawling
 

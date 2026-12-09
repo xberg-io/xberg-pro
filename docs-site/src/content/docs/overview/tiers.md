@@ -146,9 +146,9 @@ See [Authentication](/concepts/authentication/), [SAML single sign-on](/guides/s
 
 - **Throughput depends on the workload.** A text-native PDF and a 300-page scan that needs OCR differ by orders of magnitude. Treat the table as concurrency capacity, not a page rate. Xberg will size a deployment against a sample of your own documents.
 - **PDFs that need layout inference process one at a time per node.** Raising the thread budget adds no parallel documents for that workload, so add nodes instead. This affects all three tiers.
-- **Pro scales vertically, Enterprise horizontally.** Pro's default ceiling is the largest node you are willing to run. A replicated extraction-only profile (`deployment.mode=replicated`, 2 to 32 replicas) also exists; see [Deployment operator](/operate/deployment-operator/). Enterprise adds workers on queue depth and returns them when the queue drains.
+- **Pro supports fixed replicas. Enterprise autoscales workers.** Pro's default ceiling is the largest node you are willing to run. The Helm chart also supports fixed replica counts (2 to 32 per generation) for the Standard native GitOps and restricted extraction-only profiles. See [Run Pro with multiple replicas](/start/pro-helm/#run-pro-with-multiple-replicas). Enterprise adds workers on queue depth and returns them when the queue drains.
 - **Pro and Enterprise accept the same request.** The batch size, parallelism and time budget match. The difference is how far each scales out behind the request.
-- Every limit above is a default, and operators can configure it. The shipped Pro container sets parallelism to 4.
+- The direct extraction API has a fixed limit of 10 documents per request on Pro and Enterprise. Operators can tune processing concurrency and timeouts. The shipped Pro container sets parallelism to 4.
 
 ## Related pages
 

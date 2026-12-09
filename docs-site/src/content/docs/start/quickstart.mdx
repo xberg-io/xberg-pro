@@ -5,16 +5,16 @@ sidebar:
   order: 5
 ---
 
-import { Tabs, TabItem, Aside, Steps } from "@astrojs/starlight/components";
+import { Tabs, TabItem, Steps } from "@astrojs/starlight/components";
 
 Extraction is asynchronous. `POST /v1/extract` returns `202` with a job ID, a worker extracts the document, and you read the text from the job's result endpoint once the job finishes. Instead of polling, you can let Xberg call you with a [webhook](/guides/webhooks/).
 
 You need:
 
-- A running instance: [Docker](/start/pro-docker/), [Pro on Helm](/start/pro-helm/) or [Enterprise](/start/enterprise-helm/). Both products serve the same extraction routes, so moving between them changes the base URL and key, not the code.
+- A running instance: [Docker](/start/pro-docker/), [Pro on Helm](/start/pro-helm/) or [Enterprise](/start/enterprise-helm/). Both products support the extraction and status calls in this guide.
 - The base URL of the instance, for example `http://localhost:8080` for a local Docker install.
 - A project API key. The install guides end with creating one.
-- `curl` and `jq` for the curl flow, and a PDF named `invoice.pdf` in the working directory.
+- For the curl flow, use curl 7.84 or later, `jq` and a PDF named `invoice.pdf` in the working directory.
 
 ## Extract one file
 
@@ -40,8 +40,20 @@ You need:
 
    ```bash
    while true; do
-     STATUS=$(curl -s "$XBERG_URL/v1/jobs/$JOB" \
-       -H "Authorization: Bearer $XBERG_API_KEY" | jq -r .status)
+     RESPONSE=$(curl -sS -w '\n%{http_code}:%header{retry-after}' "$XBERG_URL/v1/jobs/$JOB" \
+       -H "Authorization: Bearer $XBERG_API_KEY") || break
+     HTTP=${RESPONSE##*$'\n'}
+     if [[ "$HTTP" == 429:* ]]; then
+       DELAY=${HTTP#*:}
+       if [[ ! "$DELAY" =~ ^[1-9][0-9]*$ ]]; then DELAY=1; fi
+       sleep "$DELAY"
+       continue
+     fi
+     if [[ "$HTTP" != 200:* ]]; then
+       printf 'Job status request failed (HTTP %s)\n' "${HTTP%%:*}" >&2
+       break
+     fi
+     STATUS=$(jq -r .status <<< "${RESPONSE%$'\n'*}")
      case "$STATUS" in completed|partial_success|failed|cancelled) break ;; esac
      sleep 1
    done
@@ -157,7 +169,15 @@ The Python SDK also offers a blocking `XbergClient` with the same method names. 
 
 ## Submit several files
 
-A single request accepts up to 10 documents inline. Repeat the `file` part to submit several files in one call (curl: `-F "file=@a.pdf" -F "file=@b.pdf"`). The response lists one job ID per file under `job_ids`. For larger batches, use presigned uploads (`POST /v1/uploads/presign`, then `POST /v1/uploads/confirm`), which stage up to 100 documents.
+A single `POST /v1/extract` request accepts up to 10 documents inline or by integration reference on Pro and Enterprise. The cap bounds request memory and how many jobs one request can start. Repeat the `file` part to submit multiple files as multipart data (for example, `-F "file=@a.pdf" -F "file=@b.pdf"`). The response lists the submitted job IDs under `job_ids`.
+
+To stage up to 100 documents in one batch:
+
+1. Send the document metadata to `POST /v1/uploads/presign` and keep the returned `batch_id`.
+2. Send each file in a separate `PUT` to its returned upload URL. On Pro, these are one-use URLs on your Pro instance.
+3. Call `POST /v1/uploads/confirm` with that `batch_id` after the uploads finish.
+
+On Pro, staged uploads require `PRO_PUBLIC_API_URL` and are unavailable when [result-access lifetime](/operate/result-access-lifetime/) is enabled.
 
 ## Job statuses
 
@@ -187,9 +207,11 @@ The SDKs poll once per second, double the interval after each poll up to 30 seco
 | `413`  | A document exceeds the upload limit                                                                                      |
 | `429`  | The rate limit or, on Pro, the project's monthly job or page quota is exhausted. `Retry-After` gives the seconds to wait |
 
-<Aside>
-Use `GET /v1/jobs` to list recent jobs and crawl parents for the project, and `DELETE /v1/jobs/{id}` to cancel a job that has not finished.
-</Aside>
+## List and cancel jobs
+
+`GET /v1/jobs` lists recent extraction jobs and crawl parents for the project. It returns 50 entries per page by default and supports up to 100 with `limit=100`. The list does not filter by job IDs. Use `GET /v1/jobs/{id}` to look up a specific job.
+
+`DELETE /v1/jobs/{id}` returns `204` if it cancelled the job or the job was already terminal. The response has no body. Check the final status with `GET /v1/jobs/{id}`. If the cancel request returns `429` with error code `rate_limited`, it did not reach the cancel handler. Wait for the seconds in `Retry-After` and retry the same `DELETE`.
 
 ## Where to next
 

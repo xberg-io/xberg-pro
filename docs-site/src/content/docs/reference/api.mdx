@@ -15,9 +15,11 @@ Xberg publishes one OpenAPI document for Pro and two for Enterprise. Pick the do
 | Enterprise data plane | Enterprise | The extraction surface: `/v1/extract`, `/v1/jobs/*`, `/v1/enrich`, upload presigning and confirmation, `/v1/auto-tune/*`, `/v1/crawl-jobs/*`, `/v1/rag/*` and the preset routes |
 | Enterprise control plane | Enterprise | Projects, members, API keys, webhooks, integrations and the other management routes, which Enterprise serves from a separate service |
 
-The extraction surface is shared. Every data-plane route also exists on Pro, so client code written against the data plane runs against Pro. Pro serves project, API-key, sign-in and integration routes from the same process, so they appear in the Pro document and not in the Enterprise data-plane document.
+Pro and Enterprise share the core extraction and job routes. Use the reference for your tier to check other routes and deployment-specific capabilities. Pro serves project, API-key, sign-in and integration routes from the same process.
 
 The documents are the ones the [Xberg SDKs](/start/sdks/) are generated from, pinned to SDK release `v0.12.0`. Routes added in later product releases appear after the next SDK release. The SDK site also hosts the same reference at [docs.sdks.xberg.io/openapi/](https://docs.sdks.xberg.io/openapi/).
+
+For Pro 0.8.7, `POST /v1/uploads/presign` returns one-use `PUT` URLs on the Pro instance for every storage provider. Use the returned URL for each file, then confirm the batch. The pinned Pro spec describes these as direct storage uploads. See [Submit several files](/start/quickstart/#submit-several-files) for the Pro workflow.
 
 <iframe
   src="/openapi-viewer.html"
