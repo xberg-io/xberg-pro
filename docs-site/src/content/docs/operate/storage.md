@@ -74,7 +74,9 @@ When the chart's NetworkPolicy is enabled, also allow egress to the endpoint.
 
 ### GCS credentials for custom endpoints
 
-A custom GCS endpoint (`GCS_ENDPOINT`) requires an explicit `GCS_CREDENTIAL`. Without it, presigned URL generation fails, because ambient default credentials do not work for a non-standard endpoint.
+A custom `GCS_ENDPOINT` must accept unsigned reads and writes from Xberg. To generate a storage-issued signed URL for that endpoint, supply a service account signing key in `GCS_CREDENTIAL`. Ambient credentials cannot sign those URLs for a custom endpoint.
+
+Pro still issues one-use staged upload URLs on `PRO_PUBLIC_API_URL`. Clients upload to Pro, and Pro writes the bytes to the configured endpoint. These upload URLs do not require a GCS signing key.
 
 ## Filesystem provider
 

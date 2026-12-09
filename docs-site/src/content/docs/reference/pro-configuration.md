@@ -79,10 +79,12 @@ Set only the group that matches `STORAGE_PROVIDER`.
 
 #### GCS
 
-| Variable         | Default | Description                                                                                                                     |
-| ---------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `GCS_CREDENTIAL` | empty   | Service account JSON (base64) or a key file path. Empty uses Application Default Credentials, such as Workload Identity on GKE. |
-| `GCS_ENDPOINT`   | none    | Endpoint override for an emulator or proxy. It disables request signing and presigned URLs. Do not set it to an empty string.   |
+| Variable         | Default | Description                                                                                                                                                                                       |
+| ---------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GCS_CREDENTIAL` | empty   | Service account JSON (base64) or a key file path. Empty uses Application Default Credentials, such as Workload Identity on GKE.                                                                   |
+| `GCS_ENDPOINT`   | none    | Endpoint override for an emulator or proxy. Pro sends ordinary storage reads and writes unsigned. Storage-issued signed URLs require an explicit service account signing key in `GCS_CREDENTIAL`. |
+
+See [GCS credentials for custom endpoints](/operate/storage/#gcs-credentials-for-custom-endpoints).
 
 #### S3
 
