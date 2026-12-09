@@ -211,7 +211,9 @@ The SDKs poll once per second, double the interval after each poll up to 30 seco
 
 `GET /v1/jobs` lists recent extraction jobs and crawl parents for the project. It returns 50 entries per page by default and supports up to 100 with `limit=100`. The list does not filter by job IDs. Use `GET /v1/jobs/{id}` to look up a specific job.
 
-`DELETE /v1/jobs/{id}` returns `204` if it cancelled the job or the job was already terminal. The response has no body. Check the final status with `GET /v1/jobs/{id}`. If the cancel request returns `429` with error code `rate_limited`, it did not reach the cancel handler. Wait for the seconds in `Retry-After` and retry the same `DELETE`.
+On Pro 0.8.10 and later, use `POST /v1/jobs/status` to poll up to 100 extraction jobs from one project. Send their IDs as a JSON `job_ids` array. The response includes one entry per distinct ID in first-occurrence order. Unavailable jobs have `status: null`. Use the per-job result endpoint to fetch a completed extraction.
+
+`DELETE /v1/jobs/{id}` returns `204` if it cancelled the job or the job was already terminal. The response has no body. Check the final status with `GET /v1/jobs/{id}`. Starting in Pro 0.8.10, cancels have a [separate rate-limit budget](/reference/pro-configuration/#http-timeouts-and-rate-limits). If a cancel returns `429` with error code `rate_limited`, it did not reach the cancel handler. Wait for the seconds in `Retry-After` and retry the same `DELETE`.
 
 ## Where to next
 
