@@ -73,7 +73,7 @@ Preserve your reviewed configuration, because saved Helm values may omit direct 
 ### Version-specific notes
 
 - **0.4.0 and later.** The bundled PostgreSQL subchart and the independent `migrations.image`, `migrations.psqlImage`, `migrations.kubectlImage` and `tests.images.curl` values are removed. Provision PostgreSQL separately and remove those values from your overrides. A `--reuse-values` upgrade from 0.3.3 keeps the removed values and fails with a migration message, so use a reviewed values file with the current Secret references and the single image digest.
-- **A database bootstrapped before chart 0.5.0.** This includes an upgrade from 0.4.x. Install the release's `deployment-controller-roles-bootstrap.sql` supplement first, or the migration stops with `role "xberg_deployment_owner" does not exist`. Restricted upgrade credentials cannot create these roles. Run it once as the administrator that ran the restricted bootstrap (on RDS, the instance master user), from the extracted chart's `charts/_distribution/files` directory. PostgreSQL 15 receives only placeholder roles, and the deployment controller APIs need PostgreSQL 16 or later. A rerun changes nothing, and any other login is refused.
+- **A database bootstrapped before chart 0.5.0.** This includes an upgrade from 0.4.x. Install the release's `deployment-controller-roles-bootstrap.sql` supplement first, or the migration stops with `role "xberg_deployment_owner" does not exist`. Restricted upgrade credentials cannot create these roles. Run it once as the administrator that ran the restricted bootstrap (on RDS, the instance master user), from the extracted chart's `charts/_distribution/files` directory. A rerun changes nothing, and any other login is refused.
 
   ```bash
   psql -X -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
@@ -81,6 +81,9 @@ Preserve your reviewed configuration, because saved Helm values may omit direct 
   ```
 
 - **A restricted install bootstrapped before the maintenance recovery role.** Run the release's `maintenance-recovery-role-bootstrap.sql` once, as the same administrator and with `--set=role_admin_login=xberg_role_admin`, before the chart upgrade. Until then the chart's role hook and `scripts/pro-db-bootstrap.sh` refuse and name the supplement.
+- **Pro 0.8.12.** Its schema upgrade fails on a database whose audit table already has runtime partitions, and Pro stays stopped. Upgrade to 0.8.15 or later instead.
+- **A failed upgrade that targeted Pro 0.8.12, recovered with `migrations.maintenanceRecovery`.** Use chart 0.8.16 or later. A database bridged by an earlier release refuses with `bridge recovery cannot change the target schema` until you run `deployment-schema-bridge-recovery-upgrade.sql` once, from the chart's `charts/_distribution/files` directory, with the provider login that can assume `xberg_role_root`. Follow the recovery steps in the chart's README, including `predecessorTargetSchemaDigest`.
+- **Native GitOps with `deployment.nativeGitOps.externalRbac`.** Before you upgrade to Pro 0.8.16 or later, grant the lifecycle Role `get`, `list` and `create` on `policy/poddisruptionbudgets`. The upgrade fails until those permissions exist.
 - **A release that changes migration privileges.** If the target release notes say the upgrade needs a database privilege change before the chart upgrade, finish the previous maintenance operation, pause its reconcilers and contact [support](/more/support/) for the reviewed procedure. Do the same before you roll such a release back.
 - **A database bootstrapped before the broker contract.** Databases bootstrapped with the current guides already satisfy it. For an older database, contact support. Do not reuse the role-administrator Secret for a one-time administrator credential.
 - **Keeping the public Service during a singleton upgrade.** To retain a Helm-installed public Service, set `service.ownershipBridge.name` and `service.ownershipBridge.uid` to its exact name and Kubernetes UID. The Service must belong to the same release and namespace with the same routing spec. The chart then adds `helm.sh/resource-policy: keep` to the stored Helm revision. Confirm with `helm get manifest`, and check that no GitOps controller prunes the Service. It does not cover switching to replicated mode, uninstalling the release or changing GitOps pruning.
@@ -92,6 +95,16 @@ Preserve your reviewed configuration, because saved Helm values may omit direct 
 - **Memory request.** A chart version raised the default `resources.requests.memory` from `1Gi` to `16Gi`. A node pool sized for the old default can leave the pod `Pending` with `Insufficient memory`. Override the request or size a node pool to fit before you upgrade.
 
 ## Enterprise on Helm
+
+Enterprise 0.8.8 and later verify a signed offline license at startup, and the API, backend, worker and webhook services do not start without a valid one. Before you upgrade from an earlier release, store the license that Xberg issued to you in a Secret in the release namespace and reference it in your values:
+
+```yaml
+enterpriseLicense:
+  existingSecret: enterprise-license-v1
+  key: signed.license
+```
+
+To renew, create a new versioned Secret, update the reference and roll the pods.
 
 Review the target release's image versions and migration notes, render the target chart with your values, then run `helm upgrade` with the same wait options you used for the install. Repeat the adapter-specific rollout checks from your install guide, confirm hooks and workloads succeed, run `helm test`, and verify an authenticated extraction with a non-sensitive document.
 

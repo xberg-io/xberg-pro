@@ -24,7 +24,7 @@ With Core, you embed the extraction engine and build everything around it. Pro r
 
 The extraction engine stays the same. Formats, OCR, layout models, structured extraction and output formats behave as they do in Core, so results from your existing Core integration carry over.
 
-You still run your own PostgreSQL and object storage, and you still choose where the deployment lives. Pro adds software, not a hosted dependency. Your documents stay on your infrastructure.
+You still run your own PostgreSQL (18 or newer, with pgvector) and object storage, and you still choose where the deployment lives. Pro adds software, not a hosted dependency. Your documents stay on your infrastructure.
 
 ## When Core is the better fit
 

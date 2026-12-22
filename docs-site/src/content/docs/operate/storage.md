@@ -13,14 +13,17 @@ Xberg stores extracted document bytes and cached embeddings in an object store. 
 | --------------------------------------------------- | ------------------------------------------------------------ |
 | `STORAGE_PROVIDER`                                  | `gcs`, `s3`, `azure` or `fs`. Required.                      |
 | `STORAGE_BUCKET`                                    | Bucket or container name. Required.                          |
-| `STORAGE_REGION`                                    | Cloud region. Required for `s3`.                             |
-| `STORAGE_ROOT`                                      | Optional key prefix.                                         |
+| `STORAGE_REGION`                                    | Cloud region. `s3` needs a region (see below).               |
+| `STORAGE_ROOT`                                      | Optional key prefix. With `fs`, replaces `STORAGE_FS_ROOT`.  |
 | `STORAGE_PRESIGN_TTL_SECS`                          | Maximum presigned URL lifetime in seconds. Default `3600`.   |
 | `STORAGE_FS_ROOT`                                   | Root directory for the `fs` provider. Default `/data/xberg`. |
 | `GCS_CREDENTIAL`                                    | Service-account JSON, base64 encoded or a file path.         |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`          | Explicit S3 credentials. Omit them to use workload identity. |
 | `S3_ENDPOINT`, `S3_PATH_STYLE`                      | Custom S3-compatible endpoint settings.                      |
-| `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_ACCESS_KEY` | Azure credentials.                                           |
+| `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_ACCESS_KEY` | Azure account name and Shared Key.                           |
+| `AZURE_STORAGE_AUTH_MODE`                           | `shared_key` (default) or `workload_identity`.               |
+
+For `s3`, the region comes from `STORAGE_REGION`, `S3_REGION`, `AWS_REGION`, `AWS_DEFAULT_REGION` or the selected AWS profile, in that order. Azure `workload_identity` mode takes no access key. It needs `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`, and the standard Blob endpoint.
 
 Keep credentials in a Kubernetes Secret or another secret store. For AWS-specific settings, including IRSA and EKS Pod Identity, see [AWS S3 storage and workload identity](/operate/aws-storage/).
 

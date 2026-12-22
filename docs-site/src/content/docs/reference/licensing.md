@@ -7,6 +7,8 @@ sidebar:
 
 **Available in:** Pro
 
+This page covers the Xberg Pro token. Xberg Enterprise uses a separate license file; see [Enterprise license](/reference/enterprise-configuration/#license).
+
 Xberg Pro is licensed by commercial contract, and the container enforces that contract. This page describes the token, its lifecycle and the outage semantics plainly: a license fault stops the service. Read it before you deploy a token, not after an incident. For commercial terms, see [Pricing and licensing](/overview/pricing-and-licensing/).
 
 ## What the token is

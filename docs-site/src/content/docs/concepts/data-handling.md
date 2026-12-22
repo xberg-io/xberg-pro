@@ -51,7 +51,7 @@ Outbound connections depend on your configuration.
 - **OAuth providers, only when the integration hub is configured.** Access goes to the provider's APIs with the OAuth client you registered.
 - **Crawling.** A crawl job fetches the URLs you submit.
 
-License verification is local. Pro checks the Ed25519 signature of `XBERG_LICENSE_KEY` against a public key inside the image at start and re-checks it hourly. A license is required to run. See [Licensing](/reference/licensing/).
+License verification is local. Pro checks the Ed25519 signature of `XBERG_LICENSE_KEY` against a public key inside the image at start and re-checks it hourly. A license is required to run. Enterprise, from 0.8.8, verifies its own signed license offline at startup. See [Licensing](/reference/licensing/).
 
 Telemetry (traces, metrics and logs) goes to the OTLP collector you name in `OTEL_EXPORTER_OTLP_ENDPOINT`. With the variable unset, logs stay on stdout and metrics stay on the local `/metrics` endpoint.
 

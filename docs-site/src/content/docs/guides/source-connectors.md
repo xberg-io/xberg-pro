@@ -9,7 +9,7 @@ sidebar:
 
 Source connectors ingest documents from cloud drives, object stores and SFTP, so your application never holds the provider credentials.
 
-You create an integration, connect it, and either pull documents on demand or let Xberg synchronize it on a schedule. Credentials are encrypted at rest with AES-256-GCM, access is audited, and read routes return only a masked copy.
+You create an integration, connect it, and either pull documents on demand or let Xberg synchronize it on a schedule. Credentials are encrypted at rest with AES-256-GCM and read routes never return them.
 
 ## Supported sources
 
@@ -37,11 +37,15 @@ export INTEGRATION_KEK=$(openssl rand -base64 32)
 export INTEGRATION_STATE_SECRET=$(openssl rand -base64 32)
 ```
 
-Pro refuses to start with only one of them. With both unset, the hub is disabled and `/v1/projects/{project_id}/integrations` answers `503` while the rest of the service runs normally. Back up both values: losing `INTEGRATION_KEK` makes stored credentials unreadable. To rotate the key, set the outgoing key as `INTEGRATION_KEK_PREVIOUS` and the new one as `INTEGRATION_KEK`; reads re-wrap credentials, and a background sweep re-wraps the rest. Remove `INTEGRATION_KEK_PREVIOUS` after the sweep completes. Enterprise includes the hub with per-tenant encryption.
+Pro refuses to start with only one of them. With both unset, the hub is disabled: on Pro, storing credentials and connecting an OAuth source answer `503`, while the rest of the service runs normally. Back up both values: losing `INTEGRATION_KEK` makes stored credentials unreadable. To rotate the key, set the outgoing key as `INTEGRATION_KEK_PREVIOUS` and the new one as `INTEGRATION_KEK`; credentials stay readable while a background sweep re-wraps them. Remove `INTEGRATION_KEK_PREVIOUS` after the sweep completes.
+
+On Enterprise, set `INTEGRATION_KEK` on the backend, `worker` and `workerGpu`, and `INTEGRATION_STATE_SECRET` on the backend, from a Secret through `extraEnv`.
 
 OAuth sources also need `OAUTH_CALLBACK_BASE_URL` (your public API origin) and `FRONTEND_BASE_URL`. Register `<OAUTH_CALLBACK_BASE_URL>/v1/oauth/callback` as an exact redirect URI at the provider.
 
 ## Create an integration
+
+Managing integrations on Pro, including browsing their documents, needs a project owner's session token or the instance admin key. A project API key gets `403`. `$MANAGEMENT_TOKEN` below stands for that credential; on Enterprise it can also be the project owner's API key.
 
 Object stores take their provider credentials in a `credentials` object, which is encrypted before it is stored, and non-secret settings in `config`:
 
@@ -51,11 +55,13 @@ Object stores take their provider credentials in a `credentials` object, which i
 | `gcs`        | `bucket`                  | `root`            | `credential` (service-account JSON as a string) | none                   |
 | `azure_blob` | `bucket` (container name) | `root`            | `account_name`, `account_key`                   | none                   |
 
-Custom endpoints and ambient instance credentials are not accepted. Every integration names its public cloud target and carries project-scoped credentials, so it cannot route requests to an internal endpoint or inherit the service's own cloud identity.
+Custom endpoints are not accepted. Apart from the [keyless sources](#keyless-gcs-and-azure-blob-sources-on-pro) that an operator grants on Pro, every integration carries project-scoped credentials and cannot inherit the service's own cloud identity.
+
+Notion takes `credentials.access_token`. Confluence takes `credentials.site_url` (an `https://<tenant>.atlassian.net` origin), `email` and `api_token`.
 
 ```bash
 curl -X POST "$XBERG_URL/v1/projects/$PROJECT_ID/integrations" \
-  -H "Authorization: Bearer $XBERG_API_KEY" \
+  -H "Authorization: Bearer $MANAGEMENT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Document archive",
@@ -66,15 +72,20 @@ curl -X POST "$XBERG_URL/v1/projects/$PROJECT_ID/integrations" \
   }'
 ```
 
-On Enterprise, requests also set `provider` to the same value as `kind`; Pro derives it. `GET` on the same path lists integrations, and `GET` and `DELETE` on `/v1/projects/{project_id}/integrations/{iid}` read and remove one.
+`GET` on the same path lists integrations, and `GET` and `DELETE` on `/v1/projects/{project_id}/integrations/{iid}` read and remove one.
 
 ## Connect an OAuth source
 
-OAuth sources need a client application at the provider. Create the integration with `auth_type: "oauth2"` and the application's `client_id` and `client_secret` in `credentials`, then start the flow:
+OAuth sources need a client application at the provider. Create the integration with `auth_type: "oauth2"` and the application's client credentials:
+
+- **Pro:** put `client_id` and `client_secret` in `credentials`. For Google Drive, also set `config.provider` to `google_drive`.
+- **Enterprise:** send `provider`, `client_id` and `client_secret` as top-level fields. `provider` is `google_drive` for Google Drive, and matches `kind` for Dropbox, OneDrive and SharePoint.
+
+Then start the flow:
 
 ```bash
 curl -X POST "$XBERG_URL/v1/projects/$PROJECT_ID/integrations/$INTEGRATION_ID/connect" \
-  -H "Authorization: Bearer $XBERG_API_KEY"
+  -H "Authorization: Bearer $MANAGEMENT_TOKEN"
 ```
 
 Open the returned authorization URL in a browser and complete the consent. Xberg stores the tokens encrypted and rotates refresh tokens automatically. `POST .../disconnect` revokes the connection.
@@ -84,6 +95,17 @@ Open the returned authorization URL in a browser and complete the consent. Xberg
 - **SharePoint.** Use the same delegated permissions and set `config.site_id` to the Graph site identifier.
 
 Downloads from OneDrive, SharePoint and Dropbox are limited to 100 MiB and stay on the provider's own hosts. Redirects follow only SSRF-validated destinations.
+
+## Keyless GCS and Azure Blob sources on Pro
+
+A Pro operator can let a project read a bucket or container with the deployment's workload identity. Create the integration with `auth_type: "none"` and no `credentials`. Without a matching operator grant the request gets `403`.
+
+| Kind         | `config`                                                  | Operator settings                                                                                 |
+| ------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `gcs`        | `workload_identity: true`, `bucket`, `root`               | `PRO_GCS_WORKLOAD_IDENTITY_SOURCES`: JSON array of `project_id`, `bucket`, `root`                 |
+| `azure_blob` | `workload_identity: true`, `account`, `container`, `root` | `PRO_AZURE_WORKLOAD_IDENTITY_SOURCES`, `PRO_AZURE_SOURCE_TENANT_ID`, `PRO_AZURE_SOURCE_CLIENT_ID` |
+
+Each Azure grant also names `project_id`, `tenant_id`, `client_id`, `account`, `container` and `root`. Keyless Azure sources need a native GitOps, standard-policy Pro release with Azure Blob workload identity for its own storage, scheduled synchronization and `PRO_INPUT_AZURE_CLEANUP_ENABLED=true`. The source identity must differ from the storage identity and needs only read access to a versioned container.
 
 ## SFTP
 
@@ -114,7 +136,7 @@ List what an integration can see, then submit documents by reference instead of 
 
 ```bash
 curl "$XBERG_URL/v1/projects/$PROJECT_ID/integrations/$INTEGRATION_ID/documents" \
-  -H "Authorization: Bearer $XBERG_API_KEY"
+  -H "Authorization: Bearer $MANAGEMENT_TOKEN"
 ```
 
 `POST /v1/extract` accepts an `integration` reference in a document entry in place of inline `data`; the two are mutually exclusive. A request takes at most 10 documents inline or by reference.
@@ -128,22 +150,22 @@ Synchronization discovers new, changed and deleted documents on a schedule, and 
 
    ```bash
    curl -X PUT "$XBERG_URL/v1/projects/$PROJECT_ID/integrations/$INTEGRATION_ID/sync" \
-     -H "Authorization: Bearer $XBERG_API_KEY" \
+     -H "Authorization: Bearer $MANAGEMENT_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"enabled": true}'
    ```
 
    `GET` on the same path reports the effective state and interval.
 
-Tune the scheduler with `PRO_INTEGRATION_SYNC_INTERVAL_SECS` (default 300), `_POLL_SECS`, `_LEASE_SECS`, `_CLAIM_LIMIT` and `_PAGE_LIMIT`; the ranges are in [Pro configuration](/reference/pro-configuration/#integration-sync). Scheduled sync is not supported in replicated Pro deployments.
+Tune the scheduler with `PRO_INTEGRATION_SYNC_INTERVAL_SECS` (default 300), `_POLL_SECS`, `_LEASE_SECS`, `_CLAIM_LIMIT` and `_PAGE_LIMIT`; the ranges are in [Pro configuration](/reference/pro-configuration/#integration-sync). In replicated Pro, scheduled sync needs the standard data policy and versioned input cleanup (`PRO_INPUT_S3_CLEANUP_ENABLED`, `PRO_INPUT_GCS_CLEANUP_ENABLED` or `PRO_INPUT_AZURE_CLEANUP_ENABLED`).
 
 Revisions are identified by the provider: the Graph `cTag` (with `eTag` as fallback) for Microsoft sources, the `rev` for Dropbox, and path, size and time for SFTP. A moved file keeps its identity where the provider offers a stable ID. A deletion is reconciled only after a complete scan finishes. Sync resumes from its encrypted cursor after a restart, and an expired provider cursor starts a replacement full scan.
 
-To send synchronized documents straight into a RAG collection, set the target with `PUT /v1/projects/{project_id}/integrations/{iid}/sync/rag-target`; see [Index S3 documents into RAG](#index-s3-documents-into-rag).
+On Pro, to send synchronized documents straight into a RAG collection, set the target with `PUT /v1/projects/{project_id}/integrations/{iid}/sync/rag-target`; see [Index S3 documents into RAG](#index-s3-documents-into-rag).
 
 ## Index S3 documents into RAG
 
-On standalone Pro, an S3 integration can feed a RAG collection directly.
+On Pro, an S3 integration or a [keyless GCS or Azure Blob source](#keyless-gcs-and-azure-blob-sources-on-pro) can feed a RAG collection directly.
 
 1. Enable RAG, enable scheduled synchronization and keep `PRO_INTEGRATION_SYNC_CURSOR_KEY` stable across restarts.
 2. Enable RAG on the project and create a collection with managed local embeddings. See [RAG](/guides/rag/).
@@ -151,7 +173,7 @@ On standalone Pro, an S3 integration can feed a RAG collection directly.
 
    ```bash
    curl -X PUT "$XBERG_URL/v1/projects/$PROJECT_ID/integrations/$INTEGRATION_ID/sync/rag-target" \
-     -H "Authorization: Bearer $XBERG_ADMIN_KEY" \
+     -H "Authorization: Bearer $MANAGEMENT_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"collection_id": "REPLACE_WITH_COLLECTION_UUID"}'
    ```
@@ -173,15 +195,15 @@ Upgrade the schema and the matching database grant tooling before you run the ne
 
 ## Limits and errors
 
-- `503` on `/v1/projects/{id}/integrations` means the integration hub is disabled. Set both `INTEGRATION_KEK` and `INTEGRATION_STATE_SECRET`.
+- `503` when you store credentials or connect a source on Pro means the integration hub is disabled. Set both `INTEGRATION_KEK` and `INTEGRATION_STATE_SECRET`.
 - A `POST /v1/extract` request takes at most 10 documents, inline or by reference.
-- Downloads from Dropbox, OneDrive, SharePoint and SFTP are capped at 100 MiB.
+- Connector downloads are capped at 100 MiB.
 - An SFTP integration is refused when `host:port` is not an exact entry of `SFTP_HOST_ALLOWLIST`, and its connection fails when the host-key fingerprint differs.
-- Scheduled synchronization is off by default and not supported in replicated Pro deployments.
+- Scheduled synchronization is off by default.
 
 ## Security
 
 - Credentials and OAuth tokens never leave the encrypted store in plaintext.
-- Each integration has its own data-encryption key, rotated on demand.
-- Every credential access is written to the [audit log](/guides/audit-log/).
+- Stored credentials use envelope encryption: a data-encryption key wrapped by `INTEGRATION_KEK`.
+- Creating, deleting and disconnecting an integration are written to the [audit log](/guides/audit-log/).
 - Outbound requests to providers use a guarded HTTP client with connect, read and total timeouts (`SAFE_HTTP_*_TIMEOUT_SECS`).

@@ -13,12 +13,12 @@ The private MCP listener gives a Model Context Protocol client access to a proje
 
 One listener serves one mode. Pick the mode with `mcp.mode` in the chart values. On Pro, `mcp.mode` requires chart 0.7.5 or later, and chart 0.7.4 serves `rag` mode only.
 
-| Mode            | Tools                                                                        | Deployment it needs                                                                                                                                                                               |
-| --------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rag` (default) | `list_collections`, `list_documents`, `retrieve`                             | The standard data policy and RAG enabled. Pro runs as a singleton with its in-process RAG. Enterprise runs the API and the RAG worker.                                                            |
-| `extraction`    | `extract_document`, `get_extraction_job_status`, `get_extraction_job_result` | A replicated, extraction-only deployment. Pro needs S3 or Azure Blob storage with versioning, and Pro chart 0.7.5 or later. Enterprise needs its protected extraction runtime and result storage. |
+| Mode            | Tools                                                                        | Deployment it needs                                                                                                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `rag` (default) | `list_collections`, `list_documents`, `retrieve`                             | The standard data policy and RAG enabled. Pro runs its in-process RAG as a singleton or a native GitOps replicated release. Enterprise runs the API and the RAG worker, not replicated.                |
+| `extraction`    | `extract_document`, `get_extraction_job_status`, `get_extraction_job_result` | A replicated, extraction-only deployment. Pro needs S3, Azure Blob or GCS storage with versioning, and Pro chart 0.7.5 or later. Enterprise needs its protected extraction runtime and result storage. |
 
-The two modes need different deployment shapes. The chart refuses `rag` mode on a replicated deployment and `extraction` mode on a singleton, and names the missing condition. Protected RAG collections require a separate authorization path and are not served by this listener.
+The two modes need different deployment shapes. The chart refuses `extraction` mode on a singleton, and `rag` mode on a replicated deployment other than a native GitOps Pro release, and names the missing condition. A standard-policy, native GitOps Pro release with Azure Workload Identity can also serve `extraction` mode, but only to read job status and results. Protected RAG collections require a separate authorization path and are not served by this listener.
 
 ## Enable the listener
 
@@ -45,7 +45,7 @@ migrations:
   mcpRagReleaseExecute: true
 ```
 
-On chart 0.7.4, omit `mode`. Pro must run as a singleton with `dataPolicy: standard` and `PRO_RAG_ENABLED` left at its default of `true`. See [RAG](/guides/rag/).
+On chart 0.7.4, omit `mode`; that chart needs a singleton. Pro needs `dataPolicy: standard` and `PRO_RAG_ENABLED` left at its default of `true`. See [RAG](/guides/rag/).
 
 ### RAG mode on Enterprise
 
@@ -74,7 +74,7 @@ The API and RAG worker must be enabled, and `dataPolicy` must be `standard`.
 
 ### Extraction mode
 
-Extraction mode applies to a registered replicated generation with `dataPolicy: extraction_only`. On Pro it requires Pro chart 0.7.5 or later, because chart 0.7.4 has no `mcp.mode` value. Set `mcp.mode: extraction` and `mcp.enabled: true` with the same port and Secret reference, and keep RAG and its RPC disabled. Record the settings in the new generation's configuration before you register it. See the [deployment operator](/operate/deployment-operator/).
+The settings below apply to a registered replicated generation with `dataPolicy: extraction_only`. On Pro it requires Pro chart 0.7.5 or later, because chart 0.7.4 has no `mcp.mode` value. Set `mcp.mode: extraction` and `mcp.enabled: true` with the same port and Secret reference, and keep RAG and its RPC disabled. Record the settings in the new generation's configuration before you register it. See the [deployment operator](/operate/deployment-operator/).
 
 On Pro, also set:
 
@@ -85,7 +85,7 @@ configMap:
   PRO_RESULT_ACCESS_LIFETIME_SECS: "86400"
 ```
 
-`STORAGE_PROVIDER` must be `s3` or `azure`, with bucket or container versioning enabled. The epoch is a positive integer, and the lifetime is between 1 and 315,360,000 seconds. See [Result access lifetime](/operate/result-access-lifetime/). Enterprise needs its protected extraction runtime and accessible result storage.
+`STORAGE_PROVIDER` must be `s3`, `azure`, or `gcs` with `PRO_RESULT_GCS_CLEANUP_ENABLED: "true"`, with bucket or container versioning enabled. The epoch is a positive integer, and the lifetime is between 1 and 315,360,000 seconds. See [Result access lifetime](/operate/result-access-lifetime/). Enterprise needs its protected extraction runtime and accessible result storage.
 
 ### Chart checks
 
@@ -99,7 +99,7 @@ The chart fails the render when:
 
 - **Private by default.** `mcp.enabled` is `false`. The chart adds no Service, ingress or route for the listener.
 - **Loopback only.** The chart binds `127.0.0.1:<port>` inside the Pod and accepts only the `127.0.0.1:<port>` and `localhost:<port>` host authorities. Clients that send an `Origin` header are refused, because the chart sets no allowed origins.
-- **Project API keys.** Each request carries an `Authorization: Bearer` project API key. Each tool uses the matching REST permission of that key, and the endpoint refuses project selectors in headers and query parameters.
+- **Project API keys.** Each request carries an `Authorization: Bearer` project API key. Each tool uses the matching REST permission and scope of that key: `retrieve` and `extract_document` need a `write` key. The endpoint refuses project selectors in headers and query parameters.
 - **Fail closed.** The listener rechecks the project's policy epoch, admission and permissions before it sends data. A revoked permission, a retired generation or an expired result returns an error instead of data.
 - **Signed continuations.** Paging tokens are bound to the project and its policy epoch, so rotating the signing key or requalifying the project invalidates open continuations.
 
@@ -132,10 +132,10 @@ Point an MCP client that supports HTTP transport at `http://127.0.0.1:8095/mcp` 
 
 - `list_collections` returns qualified collection IDs and names, a count and an optional continuation. The offset limit is 1,000,000, as in REST.
 - `list_documents` takes a collection name, an optional limit and an optional continuation, and returns live document summaries in ascending document ID order. It uses the same summary fields as REST.
-- `retrieve` runs a RAG retrieval against a collection with the key's read permission.
+- `retrieve` runs a RAG retrieval against a collection. As with the REST endpoint, it needs a `write` key, and a `read` key does not see the tool.
 
 A document summary may hold up to 4,096 UTF-8 bytes across external ID, title and MIME type. If one item exceeds that limit, or the encoded page exceeds the response budget, the tool returns `rag.document_page_too_large` with no rows and no continuation. A smaller `limit` can resolve a page-size error, but the per-summary limit still applies to a single document.
 
 ### Extraction mode
 
-Submit one bounded, base64-encoded inline document with `extract_document`. Poll `get_extraction_job_status` with the returned job ID, then read the bounded inline result with `get_extraction_job_result`. A result past its retention window returns the applicable expiry error.
+Submit one inline document of at most 8 KiB with `extract_document`, passing `filename`, `mime_type` and base64 `data`. Poll `get_extraction_job_status` with the returned job ID, then read the inline result with `get_extraction_job_result`. A result larger than 32 KiB returns `mcp.extraction_result_too_large`. A result past its retention window returns the applicable expiry error.

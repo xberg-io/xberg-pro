@@ -14,9 +14,16 @@ Xberg exports logs, traces and metrics to any OpenTelemetry-compatible backend o
 Services do not push telemetry straight to a vendor. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to your collector, or use a collector sidecar:
 
 ```yaml
-env:
-  - name: OTEL_EXPORTER_OTLP_ENDPOINT
-    value: "http://otel-collector.observability:4317"
+# Enterprise values
+global:
+  observability:
+    otlpEndpoint: "http://otel-collector.observability:4317"
+```
+
+```yaml
+# Pro values
+configMap:
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability:4317"
 ```
 
 The standard OTLP/gRPC port is 4317, and any OpenTelemetry collector works.
@@ -37,7 +44,7 @@ The simplest path combines Loki (logs), Mimir (metrics) and Tempo (traces):
 
 1. Deploy an OpenTelemetry Collector with the standard OTLP receiver and exporters for Loki, Mimir and Tempo.
 2. Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4317` on the services.
-3. Import the [reference dashboards](/observability/dashboards/) into Grafana. Provision datasources with the UIDs `loki`, `tempo` and `mimir`, and the dashboards need no changes.
+3. Import the [reference dashboards](/observability/dashboards/) into Grafana. Provision the Loki and Mimir datasources with the UIDs `loki` and `mimir`, and the dashboards need no changes.
 
 ## Datadog and New Relic
 
@@ -60,12 +67,13 @@ Add matching `metrics` and `logs` pipelines for the other signals. Endpoints and
 
 ## Other backends
 
-Substitute the endpoint URL of your backend. Per-service Helm values commonly set the following:
+Substitute the endpoint URL of your backend. To override one Enterprise component, set its `env` map:
 
 ```yaml
-env:
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability:4317"
-  RUST_LOG: "info"
+api:
+  env:
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability:4317"
+    RUST_LOG: "info"
 ```
 
 `OTEL_SERVICE_NAME` is set per service by the chart to a bare name such as `api`, so leave it alone. See the [schema](/observability/schema/) for the names.

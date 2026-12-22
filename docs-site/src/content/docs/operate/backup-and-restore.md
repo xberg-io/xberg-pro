@@ -26,26 +26,24 @@ Back up the first three components. The fourth is disposable and applies to Ente
 
 The schema needs four extensions: `uuid-ossp`, `pgcrypto`, `btree_gin` and `vector`. It also uses `vectorscale` when the server provides it. A restore target without `vector` fails, because the vector columns cannot be created.
 
-Row-level security is part of the schema. Every tenant-scoped table declares `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`. `pg_dump` writes the policies into the post-data section, so the data load runs before the policies exist, and a restore as the plain database owner succeeds.
+Row-level security is part of the schema. Tenant-scoped tables declare `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`, and no Xberg role holds `BYPASSRLS`.
 
-### Logical backup
+### Use physical backups
 
-Run `pg_dump` in custom format, which supports parallel and selective restore:
+Back up and restore the whole PostgreSQL instance physically: your provider's continuous backups, or a base backup with WAL archiving. Do not rely on `pg_dump` or `pg_dumpall` to recover an Xberg database:
 
-```bash
-pg_dump \
-  --format=custom \
-  --compress=9 \
-  --no-owner \
-  --file=xberg-$(date -u +%Y%m%dT%H%M%SZ).dump \
-  "$DATABASE_URL"
-```
+- `pg_dump` run as an Xberg role fails with `query would be affected by row-level security policy`, because row-level security is forced.
+- A logical restore recreates the database and login roles with new object identifiers (OIDs). The vector index broker records those OIDs, and a mismatch can stop the deployment from starting.
 
-Use `--no-owner` when the restore target uses different role names. Schedule the dump at least daily, which gives an RPO of up to 24 hours. Vector data dominates the dump size, so measure your first dump and size the backup volume from that number.
+A restore must use the same PostgreSQL major version and the same extension versions as the source.
 
-### Point-in-time recovery
+### Managed PostgreSQL
 
-Point-in-time recovery needs continuous WAL archiving. A logical dump alone cannot do it. Enable archiving on the server:
+Cloud SQL, RDS and Azure Database run automated backups and offer a restore-to-timestamp operation. Turn it on and set the retention window. A restore creates a new instance, so point the database URL Secrets at it. Cloud SQL does not offer `vectorscale`, so a Cloud SQL deployment uses the HNSW index method. See [PostgreSQL on Cloud SQL](/operate/cloud-sql/).
+
+### Self-managed: base backup and WAL archiving
+
+Point-in-time recovery needs continuous WAL archiving. Enable archiving on the server:
 
 ```ini
 wal_level = replica
@@ -53,19 +51,68 @@ archive_mode = on
 archive_command = 'test ! -f /archive/%f && cp %p /archive/%f'
 ```
 
-Copy the archive directory to durable storage off the database host. After you enable archiving, take a base backup:
+Copy the archive directory to durable storage off the database host. After you enable archiving, take a base backup with a login that holds the `REPLICATION` attribute. No Xberg role does:
 
 ```bash
-pg_basebackup --pgdata=/backup/base --format=tar --gzip --wal-method=stream --progress
+pg_basebackup --host=DB_HOST --username=REPLICATION_USER \
+  --pgdata=/backup/base-$(date -u +%Y%m%dT%H%M%SZ) \
+  --format=tar --gzip --wal-method=stream --progress
 ```
 
-Keep the base backup and every WAL segment written after it. Together they let you recover to any moment in that window.
+Take a new base backup on a schedule, at least weekly. Keep each base backup and every WAL segment written after it. Together they let you recover to any moment in that window. Check a base backup with `pg_verifybackup` after you extract it.
 
-On managed PostgreSQL, use the provider's equivalent. Cloud SQL, RDS and Azure Database each run continuous backups and offer a restore-to-timestamp operation. Turn it on and set the retention window. Cloud SQL does not offer `vectorscale`, so a Cloud SQL deployment uses the HNSW index method. See [PostgreSQL on Cloud SQL](/operate/cloud-sql/).
+### Docker Compose: cold backup
+
+The [Pro Compose stack](/start/pro-docker/) keeps the database in the `postgres-data` volume and files in the `xberg-data` volume. Stop the stack and archive both together. Run these commands in the directory that holds `docker-compose.pro.yml`. They need `jq`.
+
+```bash
+(
+  set -euo pipefail
+  compose="docker compose --env-file .env.pro -f docker-compose.pro.yml"
+  config=$($compose config --format json)
+  dir="$PWD/backup/$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p "$dir"
+  $compose stop
+  for volume in postgres-data xberg-data; do
+    name=$(echo "$config" | jq -r --arg v "$volume" '.volumes[$v].name')
+    docker volume inspect "$name" >/dev/null
+    docker run --rm -v "$name:/data:ro" -v "$dir:/backup" pgvector/pgvector:pg18 \
+      tar -C /data -czf "/backup/$volume.tar.gz" .
+  done
+  echo "Backup written to $dir"
+)
+```
+
+Keep a copy of `.env.pro` with the archives, and protect both: the archives hold your documents and the file holds the passwords. Then [start the stack](/start/pro-docker/#4-start-pro).
+
+To restore, use the same `.env.pro` and Compose file. The commands refuse to write into a volume that exists. To replace a damaged installation, first confirm that the archives are readable, then remove its containers with `docker compose down` and its two volumes with `docker volume rm`. Set `BACKUP_DIR` to the absolute path of the backup:
+
+```bash
+(
+  set -euo pipefail
+  : "${BACKUP_DIR:?Set BACKUP_DIR to the backup directory}"
+  config=$(docker compose --env-file .env.pro -f docker-compose.pro.yml config --format json)
+  project=$(echo "$config" | jq -r .name)
+  for volume in postgres-data xberg-data; do
+    name=$(echo "$config" | jq -r --arg v "$volume" '.volumes[$v].name')
+    if docker volume inspect "$name" >/dev/null 2>&1; then
+      echo "Volume $name already exists" >&2
+      exit 1
+    fi
+    test -f "$BACKUP_DIR/$volume.tar.gz"
+    docker volume create --label com.docker.compose.project="$project" \
+      --label com.docker.compose.volume="$volume" "$name"
+    docker run --rm -v "$name:/data" -v "$BACKUP_DIR:/backup:ro" pgvector/pgvector:pg18 \
+      tar -C /data -xzf "/backup/$volume.tar.gz"
+  done
+)
+```
+
+Then start the stack. On Compose, `db-bootstrap` runs again on start and reapplies the passwords and grants; that is expected.
 
 ### Encryption
 
-Encrypt every backup artifact at rest. A `pg_dump` file and a WAL segment both carry full tenant data, including RAG vectors and API key records. Enable bucket encryption with a customer-managed key (CMK), which gives you control over the key and its rotation:
+Encrypt every backup artifact at rest. A base backup and a WAL segment both carry full tenant data, including RAG vectors and API key records. Enable bucket encryption with a customer-managed key (CMK), which gives you control over the key and its rotation:
 
 ```bash
 # Google Cloud Storage
@@ -78,42 +125,29 @@ aws s3api put-bucket-encryption --bucket BUCKET \
   '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms","KMSMasterKeyID":"KEY_ARN"}}]}'
 ```
 
-When the bucket cannot use a CMK, encrypt the dump on the client before upload:
+When the bucket cannot use a CMK, encrypt each base backup file on the client before upload:
 
 ```bash
-age --encrypt --recipient age1... \
-  --output xberg-$(date -u +%Y%m%dT%H%M%SZ).dump.age \
-  xberg-$(date -u +%Y%m%dT%H%M%SZ).dump
+age --encrypt --recipient age1... --output base.tar.gz.age base.tar.gz
 ```
 
 `gpg --encrypt --recipient` works the same way for a GPG-based process. Treat the WAL archive the same way, and encrypt each segment as `archive_command` writes it, before it leaves the database host:
 
 ```ini
-archive_command = 'age --encrypt --recipient age1... --output /archive/%f.age %p'
+archive_command = 'test ! -f /archive/%f.age && age --encrypt --recipient age1... --output /archive/%f.age %p'
 ```
 
 Restrict read access on the archive path to the restore role only.
 
-### Restore from a logical dump
+### Restore
 
-Do not create the target database yourself. Ownership of the database and the Xberg roles is set by the bootstrap, and a database created with another owner breaks the role setup. Prepare the target with the same bootstrap you used for the original install ([Cloud SQL and managed PostgreSQL](/operate/cloud-sql/) or the [Pro Helm install](/start/pro-helm/)), then load the dump over the schema it created.
+1. Stop traffic and scale the Xberg workloads to zero.
+2. Restore the instance to the chosen point. On a managed service, use restore-to-timestamp. Self-managed, extract the base backup into an empty data directory, set `restore_command` and `recovery_target_time`, create `recovery.signal` and start PostgreSQL. See [continuous archiving](https://www.postgresql.org/docs/18/continuous-archiving.html).
+3. On Kubernetes and managed services, do not run the bootstrap against the restored instance. The roles, schema and grants come with the backup.
+4. Point the database URL Secrets at the restored instance.
+5. Verify the database, restore the object store, then start the workloads.
 
-1. Run the bootstrap against an empty database on a server that provides the four extensions, with `PRO_DB_INITIALIZE_SCHEMA=true`. It creates the roles, extensions, schema and ownership.
-
-2. Restore the dump as the schema migration login, acting as the schema owner, the same way the bootstrap applies the schema. `--clean --if-exists` replaces the empty tables, and `--jobs` rebuilds indexes in parallel:
-
-   ```bash
-   PGOPTIONS="-c role=xberg_schema_owner" pg_restore \
-     --dbname="$MIGRATION_DATABASE_URL" \
-     --no-owner \
-     --clean --if-exists \
-     --jobs=4 \
-     xberg-20260817T031500Z.dump
-   ```
-
-   `MIGRATION_DATABASE_URL` is the `xberg_schema_migrator` URL from the bootstrap. Tenant tables force row-level security, but `pg_dump` loads policies after the data, so the data load is not blocked.
-
-The vector index rebuild dominates restore time. An HNSW or DiskANN index on a large collection takes minutes to hours, so plan the maintenance window from a measured restore.
+For a paired recovery point, stop traffic and drain in-flight work before you take the database backup and the volume or bucket snapshot, or restore both to a time inside that quiet window.
 
 ### Verify the restore
 
@@ -132,16 +166,17 @@ WHERE relrowsecurity AND NOT relforcerowsecurity;
 SELECT count(*) FROM pg_policies WHERE schemaname = 'public';
 -- Expect the same count as the source database.
 
--- 4. The tenant data is there.
+-- 4. The tenant data is there. Run as the schema migration login.
+SET ROLE xberg_schema_owner;
 ANALYZE;
 SELECT relname, n_live_tup FROM pg_stat_user_tables
 WHERE relname IN ('projects', 'jobs', 'audit_log') ORDER BY relname;
 -- Expect counts close to the source database.
 ```
 
-Check 4 uses table statistics because a plain `SELECT count(*)` returns 0 for every role: the tables force row-level security, the session sets no project context, and no Xberg role holds `BYPASSRLS`. This works on managed PostgreSQL, where no superuser is available. For an exact check, run the product's own reads: list projects and read back a known job through the API.
+Check 4 uses table statistics because a plain `SELECT count(*)` returns 0 for Xberg roles: the tables force row-level security, the session sets no project context, and no Xberg role holds `BYPASSRLS`. For an exact check, run the product's own reads: list projects and read back a known job through the API.
 
-Then run the product's migration against the restored database. The schema apply is declarative and idempotent, so it changes nothing when the restore is complete. On Helm, run `helm upgrade` with `migrations.enabled=true` and the installed chart version. A migration that reports pending schema changes means the dump predates the running application version. Let the migration finish before the services start serving.
+Then run the product's migration against the restored database. The schema apply is declarative and idempotent, so it changes nothing when the restore is complete. On Helm, run `helm upgrade` with `migrations.enabled=true` and the installed chart version. A migration that reports pending schema changes means the backup predates the running application version. Let the migration finish before the services start serving.
 
 ## Object store
 
@@ -162,9 +197,9 @@ For a second copy in another region, enable the provider's cross-region replicat
 
 ### The `fs` storage provider
 
-The `fs` provider writes to a mounted volume. Back up the volume instead of the individual objects. Take a volume snapshot on the same schedule as the database dump. On Kubernetes, use a `VolumeSnapshot` against a CSI driver that supports it.
+The `fs` provider writes to a mounted volume. Back up the volume instead of the individual objects. Take a volume snapshot on the same schedule as the database backup. On Kubernetes, use a `VolumeSnapshot` against a CSI driver that supports it.
 
-Take the database dump and the volume snapshot close together. A wide gap leaves PostgreSQL rows that point at objects the snapshot does not hold.
+Take the database backup and the volume snapshot close together. A wide gap leaves PostgreSQL rows that point at objects the snapshot does not hold.
 
 ### Restore the object store
 
@@ -182,8 +217,8 @@ On Pro, `INTEGRATION_KEK` encrypts stored integration credentials. A restore wit
 
 An untested backup is not a backup. Run a drill each quarter and record the result.
 
-1. Provision a scratch database and a scratch bucket.
-2. Restore the most recent dump into the scratch database.
+1. Provision a scratch bucket.
+2. Restore the most recent database backup into a scratch instance.
 3. Restore or copy the object store into the scratch bucket.
 4. Deploy the chart against the scratch pair with `migrations.enabled: true`.
 5. Create a project, submit an extraction and read the result back.
@@ -196,10 +231,10 @@ Delete the scratch resources after the drill.
 
 Your recovery point comes from the backup method, not from the schedule alone.
 
-| Method                                  | Recovery point         | Recovery time                                            |
-| --------------------------------------- | ---------------------- | -------------------------------------------------------- |
-| Daily `pg_dump`                         | Up to 24 hours of loss | Measured by the drill. Index rebuild dominates.          |
-| WAL archiving with a weekly base backup | Seconds                | Base restore plus WAL replay from the base backup.       |
-| Managed provider continuous backup      | Seconds                | Provider-defined. Usually faster than a logical restore. |
+| Method                                  | Recovery point                      | Recovery time                                      |
+| --------------------------------------- | ----------------------------------- | -------------------------------------------------- |
+| Periodic instance snapshot, no WAL      | Loss since the last snapshot        | Snapshot restore time. Measure it in the drill.    |
+| WAL archiving with a weekly base backup | Seconds to minutes (archive lag)    | Base restore plus WAL replay from the base backup. |
+| Managed provider continuous backup      | Provider-defined, typically minutes | Provider-defined.                                  |
 
 Choose WAL archiving or a managed equivalent when losing a day of data is unacceptable.

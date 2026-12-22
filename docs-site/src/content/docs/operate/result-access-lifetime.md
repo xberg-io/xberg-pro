@@ -48,7 +48,7 @@ Submit a job, then read its result before and after the lifetime. After the life
 
 ## What it does not do
 
-By default, input files, results, page images and cache entries stay in storage after access expires. The policy does not expire input access, revoke storage URLs already issued, clean up backups or snapshots, or enable Enterprise result retention. To delete objects, apply lifecycle rules in your object store, or opt in to the S3 cleanup below. See [Backup and restore](/operate/backup-and-restore/) for versioning and retention considerations.
+By default, input files, results, page images and cache entries stay in storage after access expires. The policy does not expire input access, revoke storage URLs already issued, clean up backups or snapshots, or enable Enterprise result retention. To delete objects, apply lifecycle rules in your object store, or opt in to a cleanup worker below. See [Backup and restore](/operate/backup-and-restore/) for versioning and retention considerations.
 
 ## Delete expired results on AWS S3 (optional)
 
@@ -94,6 +94,19 @@ If a result upload was not acknowledged, the writer records an unsettled intent 
 
 4. Before you downgrade the chart or binary, finish outstanding requests, then run another maintenance upgrade with `migrations.retainedS3ReconciliationGrants=revoke` and confirm the grants are gone.
 
-## Azure Blob Storage
+## Delete expired results on Google Cloud Storage or Azure Blob (optional)
 
-On standard Azure Blob Storage, the result writer records a version only when the upload returns one. Private MCP result reads require that exact version and never fall back to the current blob. Older results and writes without a version receipt cannot be read through MCP. Azure version deletion is not available as a cleanup option. Apply the database migration before you start a binary that records Azure versions.
+Replicated, extraction-only Pro can also delete the recorded versions of expired results on these backends. Both workers are off by default and need their own database grants.
+
+| Backend                                             | Grant value                            | Worker flag                                  |
+| --------------------------------------------------- | -------------------------------------- | -------------------------------------------- |
+| Google Cloud Storage (no custom `GCS_ENDPOINT`)     | `migrations.retainedGcsResultGrants`   | `configMap.PRO_RESULT_GCS_CLEANUP_ENABLED`   |
+| Azure Blob Storage with Microsoft Entra Workload ID | `migrations.retainedAzureResultGrants` | `configMap.PRO_RESULT_AZURE_CLEANUP_ENABLED` |
+
+1. Install the current schema and admit its runtime with the worker disabled. Wait for older binaries to drain.
+2. Run a maintenance upgrade with the grant value set to `grant`, keeping the worker disabled. Then return the value to `verify`.
+3. Admit a generation with the worker flag set to `"true"`.
+
+Before you roll back to a binary without this support, disable the worker, drain the previous generation, run a maintenance upgrade with the grant value set to `revoke`, then return it to `verify`. The provider permissions and setup are in the chart archive's guides under `charts/_distribution/`. On Azure, deletion needs permission to delete blob versions, and soft delete or immutability policies can retain them.
+
+The Azure result writer records a version only when the upload returns one. Private MCP result reads require that exact version and never fall back to the current blob, so results without a version receipt cannot be read through MCP.

@@ -26,9 +26,9 @@ curl -X POST "$XBERG_URL/v1/projects/$PROJECT_ID/scim/connections" \
   -d '{ "display_name": "Entra ID" }'
 ```
 
-The response returns the connection, a `client_secret`, its `client_secret_expires_at`, the `token_endpoint` and the SCIM `base_url`. The secret is shown once and expires after two years, so rotate it before then. Copy these values into the provisioning configuration of an Entra enterprise application, then run **Test Connection**.
+The response returns the `connection` (including its `client_id` and `client_secret_expires_at`), a `client_secret`, the `token_endpoint` and the SCIM `base_url`. The last two are paths, so prefix your API origin. The secret is shown once and expires after two years, so rotate it before then. Copy these values into the provisioning configuration of an Entra enterprise application, then run **Test Connection**.
 
-Rotate the credential with `POST /v1/projects/{id}/scim/connections/{connection_id}/rotate`, which replaces the secret and revokes its existing access tokens. Disable the connection with `.../revoke`.
+Rotate the credential with `POST /v1/projects/{id}/scim/connections/{connection_id}/rotate`, which replaces the secret and revokes its existing access tokens. Disable the connection with `.../revoke`; rotating it again re-enables it.
 
 ## Authentication
 
@@ -52,7 +52,7 @@ Mappings accept only project custom-role IDs. A member in several groups gets th
 
 ## Sign-in linkage and deprovisioning
 
-At sign-in, Xberg links an active provisioned membership to the stable OIDC subject, using the email from the verified identity-provider claim. This makes the membership usable without trusting a client-supplied identifier. When SCIM deactivates a user, the next authenticated request is rejected for this project, while access to the user's other projects is unchanged.
+The SCIM `userName` is the member's email address, so map it to the address that the person signs in with. At OIDC sign-in, Xberg links an active provisioned membership to the stable OIDC subject when the ID token's email matches `userName` and the token carries `email_verified: true`. This makes the membership usable without trusting a client-supplied identifier. When SCIM deactivates a user, the next authenticated request is rejected for this project, while access to the user's other projects is unchanged.
 
 ## Validate before production
 

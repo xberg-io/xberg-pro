@@ -7,13 +7,13 @@ sidebar:
 
 **Available in:** Pro, Enterprise
 
-Xberg can run with no outbound network access after three preparations on a connected machine: mirror the images, pre-seed the unbundled model and Tesseract caches, and turn off the Hugging Face network fallback. This page walks through Pro first. The [Xberg Enterprise](#xberg-enterprise) section at the end covers the chart-based steps. A fresh Pro image runs its bundled Tesseract, PaddleOCR and Sceptre paths offline. Features backed by other models need a prepared persistent cache.
+Xberg can run with no outbound network access after three preparations on a connected machine: mirror the images, pre-seed the unbundled model and Tesseract caches, and turn off the Hugging Face network fallback. This page walks through Pro first. The [Xberg Enterprise](#xberg-enterprise) section at the end covers the chart-based steps. A fresh Pro image runs its bundled OCR, layout, table, embedding and named-entity models offline. Features backed by other models need a prepared persistent cache.
 
 ## What air-gapped means for this product
 
 Extraction, the REST API, the web console and the bundled RAG runtime talk only to PostgreSQL and your configured object store, both of which you run inside the perimeter. Pro's own binaries make three kinds of outbound call:
 
-1. **Model weights.** The Pro image carries the complete pinned classic OCR catalog under `/usr/share/xberg/ocr-models/hub`: the PaddleOCR artifacts, plus Sceptre's eight recognizers and its shared CRAFT detector. Embedding presets, rerankers, layout detection, named-entity recognition and chunking tokenizers are fetched from Hugging Face Hub on first use. Their persistent cache lives under `HF_HOME` or `XBERG_CACHE_DIR`, which stays `/data/models`.
+1. **Model weights.** The Pro image carries the complete pinned classic OCR catalog under `/usr/share/xberg/ocr-models/hub`: the PaddleOCR artifacts, plus Sceptre's eight recognizers and its shared CRAFT detector. It also bundles default local models: the `all-MiniLM-L6-v2`, `bge-base-en-v1.5`, `gte-modernbert-base` and `potion-base-8m` embedding models, GLiNER medium v2.5 for named entities, and the PP-DocLayout-V3, RT-DETR and TATR layout and table models. Startup links them into the Hugging Face cache. Other models, such as rerankers, are fetched from Hugging Face Hub on first use. Their persistent cache lives under `HF_HOME` or `XBERG_CACHE_DIR`, which stays `/data/models`.
 2. **Tesseract language files.** The image bakes in ten pinned `tessdata_fast` files under `/usr/share/tessdata`: `eng`, `deu`, `fra`, `spa`, `nld`, `kor`, `chi_sim`, `jpn`, `jpn_vert` and the `osd` script-detection file. The Enterprise worker image ships the same set. OCR in those languages needs no network access. Any other language is fetched from `github.com/tesseract-ocr/tessdata_fast` into `$XBERG_CACHE_DIR/tessdata` the first time a job asks for it.
 3. **Optional egress.** Structured extraction against a hosted LLM, vision OCR through Gemini or OpenAI, LLM reranking against a hosted provider, the integration hub's OAuth round trip and source reads (Google Drive), crawl jobs that fetch the URLs you submit, and webhook deliveries to the URLs you register. None of these run unless you configure them, and baseline extraction needs none.
 
@@ -27,7 +27,7 @@ Before you disconnect the host or cluster from the internet, have these ready:
 
 - A connected machine that runs the same Pro image digest you intend to deploy. Model caches and the license key are tied to the exact build.
 - A private registry the air-gapped cluster can reach, to hold the mirrored images.
-- PostgreSQL 15 to 18 reachable from the air-gapped host. See [Cloud SQL and managed PostgreSQL](/operate/cloud-sql/) for the bootstrap, and [Pro with Docker](/start/pro-docker/) or [Pro on Kubernetes](/start/pro-helm/) for the install order.
+- PostgreSQL 18 or newer with pgvector 0.8.0 or newer, reachable from the air-gapped host. See [Cloud SQL and managed PostgreSQL](/operate/cloud-sql/) for the bootstrap, and [Pro with Docker](/start/pro-docker/) or [Pro on Kubernetes](/start/pro-helm/) for the install order.
 - Object storage reachable from the air-gapped host: S3-compatible, GCS, Azure Blob or the local filesystem (`fs`). See [Object storage configuration](/operate/storage/).
 - A signed `XBERG_LICENSE_KEY` token from Xberg.
 - Free space for the caches next to `STORAGE_FS_ROOT` and `CACHE_DIR`. Budget about 20 GiB for the model caches under `/data/models` plus the bounded 10 GiB result cache, then add your retained corpus. See the sizing note in the [Pro configuration reference](/reference/pro-configuration/).
@@ -68,7 +68,7 @@ For Enterprise images, see [Xberg Enterprise](#xberg-enterprise).
 
 On the connected machine, start the same fully configured Pro image against an isolated, bootstrapped database and storage backend, with RAG warmup enabled. The shipped default is `false`. The image does not create its own database or role credentials, so complete the database bootstrap first. Set `XBERG_RAG_WARMUP_ENABLED=true` in the container environment and persist `/data`, including `HF_HOME`, while you seed. `HF_HOME` is `/data/hf` in the Compose file and `/data/rag-models/hf` in the Helm chart. A bare image start without runtime credentials cannot warm models.
 
-Warmup fetches the named-entity model and the embedding preset of every collection that already exists, so create the collections you plan to run offline before the warmup pass. Warmup does not fetch everything. Also submit one job of each unbundled kind you plan to run offline, for example a retrieve request that uses reranking, because those models load on first use. PaddleOCR and Sceptre need no warmup.
+Warmup prepares the named-entity model and the embedding preset of every collection that already exists, and downloads those the image does not bundle, so create the collections you plan to run offline before the warmup pass. Warmup does not fetch everything. Also submit one job of each unbundled kind you plan to run offline, for example a retrieve request that uses reranking, because those models load on first use. PaddleOCR and Sceptre need no warmup.
 
 Copy the seeded `/data` volume onto the air-gapped host's persistent volume before the first start there. The volume holds `XBERG_CACHE_DIR` (`/data/models`) and, if you set a distinct `HF_HOME`, that directory too. The classic OCR catalog and Tesseract's ten bundled languages ship inside the image and need no seeding. A Tesseract language outside that set needs the same treatment: run one job that uses it on the connected machine first, so the file lands under `$XBERG_CACHE_DIR/tessdata` before you copy the volume.
 
@@ -122,7 +122,7 @@ A missing model reports the Hugging Face offline message from step 3, not a time
 
 ## Xberg Enterprise
 
-Enterprise follows the same three preparations with different mechanics. The sections above cover Pro. Licensing differs too: Enterprise does not use the offline token. Access is by commercial agreement, with OIDC or JWT authentication and API keys.
+Enterprise follows the same three preparations with different mechanics. The sections above cover Pro. Licensing differs too. Enterprise does not use `XBERG_LICENSE_KEY`. It verifies its own signed license file offline at startup: put it in a Secret and set `enterpriseLicense.existingSecret` and `enterpriseLicense.key`, as described in [Upgrades](/operate/upgrades/#enterprise-on-helm).
 
 ### Mirror the images
 
@@ -153,7 +153,7 @@ The signature is detached and uses the trusted key without a public transparency
 
 ### Pre-seed the worker model cache
 
-Enterprise has no in-process warmup pass. The worker uploads models to object storage, and each pod syncs them at start.
+Seed Enterprise through object storage instead of a warmup pass on a connected instance. The worker uploads models to object storage, and each pod syncs them at start.
 
 1. On a connected machine, use the open-source Xberg CLI that matches the worker's engine version, with a fresh staging directory:
 

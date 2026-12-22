@@ -88,12 +88,14 @@ Prepare the immutable request file for the first generation, the platform image 
 Install the generation's Helm release first, then run three steps. Each takes the same arguments:
 
 ```sh
-export ARGS="--request ../initial.json --manifest ../image-manifest.json \
-  --configuration ../image-config.json --context $KUBE_CONTEXT"
-python3 scripts/deployment_lifecycle_native_initial.py observe $ARGS
-DEPLOYMENT_MAINTENANCE_DATABASE_URL="$MAINTENANCE_URL" \
-  python3 scripts/deployment_lifecycle_native_initial.py qualify $ARGS
-python3 scripts/deployment_lifecycle_native_initial.py ready $ARGS
+initial() {
+  python3 scripts/deployment_lifecycle_native_initial.py "$1" \
+    --request ../initial.json --manifest ../image-manifest.json \
+    --configuration ../image-config.json --context "$KUBE_CONTEXT"
+}
+initial observe
+DEPLOYMENT_MAINTENANCE_DATABASE_URL="$MAINTENANCE_URL" initial qualify
+initial ready
 ```
 
 | Step      | What it does                                                                                                                                                                                                       |
@@ -103,8 +105,6 @@ python3 scripts/deployment_lifecycle_native_initial.py ready $ARGS
 | `ready`   | Checks that the browser UI and API answer. Admission alone does not prove it. The Service must keep `publishNotReadyAddresses: false`.                                                                             |
 
 To verify, run `kubectl get pods` for the release and call the public URL's `/readyz` through your load balancer.
-
-For very large generations, set `XBERG_STORAGE_PROOF_PROFILE=two-witness-star/v1` on `qualify` to cut the number of storage checks. Install the matching schema migration and operator version first. An older database rejects the setting.
 
 ## Roll out a new generation (Pro)
 
@@ -129,6 +129,8 @@ For very large generations, set `XBERG_STORAGE_PROOF_PROFILE=two-witness-star/v1
    For an image upgrade, also pass `--source-image-manifest` and `--source-image-configuration` for the running generation. `--finalize` waits for the old generation's accepted work, scales it to zero and confirms its pods are gone. The candidate keeps serving throughout. Finalization has a 600-second budget.
 
 4. Verify that the old pods are gone, the Service selects the new generation and a test extraction succeeds.
+
+For very large generations, set `XBERG_STORAGE_PROOF_PROFILE=two-witness-star/v1` in the environment of the rollout command to cut the number of storage checks. It applies only to a two-generation Pro rollout, not to the first installation or to Enterprise, and allows at most 32 pods per generation. Install the matching schema migration and operator version first. An older database rejects the setting.
 
 Declare `source_workload_spec_digest` in `operation.json` before you start if you use `--finalize`. It pins the old Deployment so the operator can prove it retired the right one. Compute it from the live Deployment with replicas set to zero:
 
@@ -354,12 +356,14 @@ API readiness and protected submissions check the canary's version, key metadata
 
 ### Record the bucket policy for a GCS generation
 
+The `xberg-admin` command below ships in the Pro image only, as `/app/xberg-admin`. The Enterprise service images do not include it; contact [support](/more/support/) for an Enterprise installation.
+
 After a generation is admitted and the installation has no active transition, you can record the bucket's encryption policy against that generation. Take the installation, generation, epoch, image and configuration digests, bucket and storage root from the admitted generation. Take the project number, bucket location (uppercase), metageneration and versionless Cloud KMS key name from your reviewed bucket configuration. Keep the expected metageneration fixed for the attempt so drift is refused.
 
 Set `GCS_POLICY_OBSERVATION_DATABASE_URL` from your secret store, using a non-superuser schema-owner login over TLS or a trusted local Unix socket. Pass a short-lived Google access token with `storage.buckets.get` on the bucket as one `Bearer <token>` line on standard input:
 
 ```sh
-xberg-admin record-gcs-bucket-policy-observation \
+/app/xberg-admin record-gcs-bucket-policy-observation \
   --installation "$INSTALLATION_ID" --generation "$GENERATION_ID" --epoch "$EPOCH" \
   --image-digest "$IMAGE_DIGEST" --config-digest "$CONFIG_DIGEST" \
   --bucket "$BUCKET" --root "$STORAGE_ROOT" --project-number "$PROJECT_NUMBER" \

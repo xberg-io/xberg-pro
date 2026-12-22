@@ -21,13 +21,16 @@ The install has seven steps, and each ends with a check. Do not continue until t
 
 ## Prerequisites
 
-- Helm 4, `kubectl`, `yq` and `curl` on the machine that runs the install, and a Kubernetes version within [Helm's support matrix](https://helm.sh/docs/topics/version_skew/). Any distribution works: EKS, GKE, AKS or on-premises.
-- Nodes on `linux/amd64` or `linux/arm64`. The api, backend, worker, webhook, rag and pro images are published for both under one tag, so mixed pools need no per-node tag. The GPU worker, `worker-gpu`, is `linux/amd64` only. Schedule it on amd64 nodes, for example with `workerGpu.nodeSelector."kubernetes.io/arch": amd64`.
-- PostgreSQL 15 to 18 (managed or self-hosted) with pgvector 0.8.0 or newer. `pgvectorscale` is optional; see [PostgreSQL extensions](#postgresql-extensions).
+- Helm 4, `kubectl`, `yq`, `jq`, `openssl` and `curl` on the machine that runs the install, and a Kubernetes version within [Helm's support matrix](https://helm.sh/docs/topics/version_skew/). Any distribution works: EKS, GKE, AKS or on-premises.
+- Nodes on `linux/amd64` or `linux/arm64`. The api, backend, worker, webhook and rag images are published for both under one tag, so mixed pools need no per-node tag. The GPU worker, `worker-gpu`, is `linux/amd64` only. Schedule it on amd64 nodes, for example with `workerGpu.nodeSelector."kubernetes.io/arch": amd64`.
+- PostgreSQL 18 or newer (managed or self-hosted) with pgvector 0.8.0 or newer. `pgvectorscale` is optional; see [PostgreSQL extensions](#postgresql-extensions).
 - `psql` and the GNU `timeout` command on the install machine, which must reach the database, for the bootstrap.
 - Authenticated NATS JetStream 2.10 or newer. Enable the bundled NATS dependency, or provide your own.
+- An OpenID Connect identity provider for sign-in to the backend.
+- An ingress controller, or Istio, for the API and backend hosts.
 - Persistent object storage: GCS, S3, Azure Blob Storage or an S3-compatible store such as RustFS.
 - Registry credentials for the product images, supplied through `imagePullSecrets` or node identity.
+- The signed Enterprise license file from your agreement; see [License file](#license-file).
 - KEDA, either preinstalled or bundled, and Argo Rollouts or the native Deployment adapter; see [Deployment adapter](#deployment-adapter).
 - Prometheus Operator, if you want `ServiceMonitor` resources. Istio is optional.
 
@@ -62,21 +65,23 @@ Migration hooks quiesce workloads before schema changes under both adapters. Nat
 
 ## Chart and images
 
-Pull the chart from the public registry. Set `VERSION` to the release named in your agreement, or the latest published release. Download the chart and render the default values:
+Pull the chart from the public registry. Set `VERSION` to the release named in your agreement, or the latest published release. The example uses `0.8.14`. Download the chart and save its default values for reference:
 
 ```shell
 export ENTERPRISE_CHART=oci://us-central1-docker.pkg.dev/xberg-public-assets/helm-charts/xberg-enterprise
-export VERSION=REPLACE_WITH_RELEASE_VERSION
+export VERSION=0.8.14
 helm pull "$ENTERPRISE_CHART" --version "$VERSION" --untar
 export ENTERPRISE_CHART_DIR="$PWD/xberg-enterprise"
-helm show values "$ENTERPRISE_CHART_DIR" > values.yaml
+helm show values "$ENTERPRISE_CHART_DIR" > default-values.yaml
 ```
+
+Write your settings to a separate `values.yaml` that holds only what you override. Do not install from a copy of `default-values.yaml`: it pins the image digests of this release, so an upgrade with that file keeps the old images.
 
 If you received an archive file, extract it with `tar -xzf` in the working directory instead of `helm pull`. Keep the extracted chart for the bootstrap files, installation and upgrades.
 
 Each released archive pins the enabled first-party workloads to exact image digests. When you mirror the images, override each repository together with the digest of the copied artifact, and apply the same rule to the migration and utility images. The migration images default to the public `ghcr.io/xberg-io/xberg-enterprise-migration-pgschema` and `ghcr.io/xberg-io/xberg-enterprise-migration-psql` repositories and pull anonymously. A private mirror needs its own credentials and repository overrides.
 
-The service image repositories carry no registry host. Set `api.image.repository` and its siblings to the registry you pull from, and configure `imagePullSecrets` or node identity for it. Chart download access does not authorize product-image pulls. For a registry Secret:
+The released chart points the service images at private repositories under `ghcr.io/xberg-io`. Configure `imagePullSecrets` or node identity for them, or for your mirror. The GPU worker has no default registry or digest, so set `workerGpu.image.repository` and `tag` or `digest` if you enable it. Chart download access does not authorize product-image pulls. For a registry Secret:
 
 ```shell
 kubectl create namespace xberg-enterprise
@@ -86,7 +91,7 @@ kubectl -n xberg-enterprise create secret docker-registry xberg-registry \
   --docker-password=REPLACE_WITH_PASSWORD
 ```
 
-Then list it in `values.yaml` as `imagePullSecrets: [{name: xberg-registry}]`. Set `tests.images.{curl,postgres,nats,kubectl}.repository` and `tag` or `digest` for the test images. Test pods use the release `imagePullSecrets`. Enabled third-party dependencies have their own image settings under their nested values. For the optional Chrome dependency, set `chrome.imagePullSecrets` when its image mirror needs a registry Secret.
+Then list it in `values.yaml` as `imagePullSecrets: [{name: xberg-registry}]`. The test images default to public repositories; override `tests.images.{curl,postgres,nats,kubectl}` when you mirror them. Test pods use the release `imagePullSecrets`. Enabled third-party dependencies have their own image settings under their nested values. For the optional Chrome dependency, set `chrome.imagePullSecrets` when its image mirror needs a registry Secret.
 
 **Check.** The chart is extracted and its version matches the delivery:
 
@@ -109,7 +114,7 @@ Enterprise uses four extensions on every deployment, plus one optional extension
 | `pgvector`                 | Vector types and similarity-search operators          |
 | `pgvectorscale` (optional) | StreamingDiskANN index for billion-vector collections |
 
-Without `pgvectorscale`, set `vectorstore.defaultIndexMethod: "hnsw"` (environment variable `XBERG_VECTORSTORE_DEFAULT_INDEX_METHOD=hnsw`) so new collections default to HNSW. The `pgvector` extension itself supports HNSW, and it is comfortable up to roughly 10 million vectors per index. When `pgvectorscale` is missing, the migration Job emits a notice and continues. `pgvectorscale` supports PostgreSQL 13 to 17.
+Without `pgvectorscale`, set `vectorstore.defaultIndexMethod: "hnsw"` (environment variable `XBERG_VECTORSTORE_DEFAULT_INDEX_METHOD=hnsw`) so new collections default to HNSW. The `pgvector` extension itself supports HNSW, and it is comfortable up to roughly 10 million vectors per index. When `pgvectorscale` is missing, the migration Job emits a notice and continues. `pgvectorscale` 0.9.1 provides packages for PostgreSQL 18.
 
 On managed databases:
 
@@ -117,7 +122,7 @@ On managed databases:
 - **AWS RDS and Aurora** manage extensions through parameter groups. Ask AWS to confirm `pgvectorscale` for your engine version.
 - **Azure Database for PostgreSQL** enables extensions in the portal or through Terraform. `pgvector` is on the allow-list.
 
-On self-hosted PostgreSQL, the `timescale/timescaledb-ha:pg17-all` image bundles both extensions, or you can install `pgvectorscale` from the TimescaleDB package repository.
+On self-hosted PostgreSQL, the `timescale/timescaledb-ha:pg18.7-ts2.32.2-all` image bundles both extensions, or you can install `pgvectorscale` from the TimescaleDB package repository.
 
 ## Database bootstrap
 
@@ -154,7 +159,11 @@ export MIGRATION_DATABASE_URL="postgresql://xberg_schema_migrator@${PGHOST}:${PG
 sh "$SCHEMA_DIRECTORY/prepare-schema-planning-database.sh"
 ```
 
-The script detects a true superuser or a restricted administrator on PostgreSQL 16 or newer, and creates eight logins: `xberg_app`, `xberg_maintenance_login`, `xberg_index_worker_login`, `xberg_vector_index_broker_login`, `xberg_physical_migration_login`, `xberg_schema_login`, `xberg_role_admin` and `xberg_schema_migrator`. An install that creates Secrets and skips this step fails in the `maintenance-role` hook.
+The script detects a true superuser or a restricted administrator, and creates eight logins: `xberg_app`, `xberg_maintenance_login`, `xberg_index_worker_login`, `xberg_vector_index_broker_login`, `xberg_physical_migration_login`, `xberg_schema_login`, `xberg_role_admin` and `xberg_schema_migrator`. An install that creates Secrets and skips this step fails in the `maintenance-role` hook.
+
+If your administrator is a PostgreSQL superuser, use the server's initial superuser, `postgres` on a default install. With any other superuser, the bootstrap stops with `unsafe deployment capability membership graph`.
+
+If you ran the bootstrap as a superuser, also prepare the schema bridge before the first install, as described under "Migration modes" in `charts/_distribution/README.md` of the extracted chart.
 
 Use this procedure only on an empty database. For an existing installation, keep its data and follow [Upgrade and rollback](#upgrade-and-rollback). Do not replay `PRO_DB_INITIALIZE_SCHEMA=true`.
 
@@ -175,15 +184,18 @@ PGPASSWORD="$POSTGRES_APPLICATION_PASSWORD" \
 
 ## Secrets and configuration
 
-Set `secrets.create=false` and create the Secrets before installation. The render stops at the first selector it cannot resolve, so create all of them first. Use this example as a starting point:
+Set `secrets.create=false` and create the Secrets before installation. The render stops at the first selector it cannot resolve, so create all of them first. Start `values.yaml` with this example, and replace the hostnames, bucket, identity provider and email domain:
 
 ```yaml
+imagePullSecrets:
+  - name: xberg-registry
 secrets:
   create: false
   databaseUrlSecret:
     name: xberg-enterprise-secrets
     key: database-url
 global:
+  authAllowedEmailDomains: example.com
   maintenance:
     databaseUrlSecret:
       name: xberg-enterprise-secrets
@@ -200,6 +212,12 @@ migrations:
     name: xberg-role-admin
     key: database-url
 vectorIndexWorker:
+  brokerDatabaseUrlSecret:
+    name: xberg-vector-index-broker
+    key: database-url
+  physicalMigrationDatabaseUrlSecret:
+    name: xberg-vector-index-physical-migration
+    key: database-url
   logins:
     worker: xberg_index_worker_login
     migration: xberg_schema_migrator
@@ -208,27 +226,92 @@ vectorIndexWorker:
   databaseUrlSecret:
     name: xberg-index-worker
     key: database-url
+api:
+  env:
+    STORAGE_PROVIDER: s3
+    STORAGE_BUCKET: REPLACE_WITH_BUCKET
+    STORAGE_REGION: REPLACE_WITH_REGION
+  ingress:
+    hosts:
+      - host: api.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: xberg-enterprise-api-tls
+        hosts:
+          - api.example.com
+worker:
+  env:
+    STORAGE_PROVIDER: s3
+    STORAGE_BUCKET: REPLACE_WITH_BUCKET
+    STORAGE_REGION: REPLACE_WITH_REGION
+backend:
+  env:
+    AUTH_ENABLED: "true"
+    OIDC_ISSUER_URL: https://issuer.example.com
+    OIDC_AUDIENCE: xberg-enterprise
+  ingress:
+    hosts:
+      - host: app.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: xberg-enterprise-backend-tls
+        hosts:
+          - app.example.com
 tests:
   enabled: true
 ```
 
-| Secret              | Selected by                                                                                                                    | Keys                                                                                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Platform            | the fixed name `<release>-xberg-enterprise-secrets`, or `secrets.databaseUrlSecret` and `global.maintenance.databaseUrlSecret` | `database-url`, `maintenance-database-url`, `jwt-secret` (32 characters or more)                                                              |
-| NATS                | `global.natsCredentials.existingSecret`, with `create: false`                                                                  | `nats-api-password`, `nats-worker-password`, `nats-backend-password`, `nats-rag-password`, `nats-webhook-password`, `nats-bootstrap-password` |
-| Schema migrator     | `migrations.databaseUrlSecret`                                                                                                 | the key you name                                                                                                                              |
-| Role admin          | `migrations.roleAdminDatabaseUrlSecret`                                                                                        | the key you name                                                                                                                              |
-| Vector-index worker | `vectorIndexWorker.databaseUrlSecret`                                                                                          | the key you name                                                                                                                              |
-| Vector-index broker | `vectorIndexWorker.brokerDatabaseUrlSecret`                                                                                    | the key you name                                                                                                                              |
-| Physical migration  | `vectorIndexWorker.physicalMigrationDatabaseUrlSecret`                                                                         | the key you name                                                                                                                              |
+When node identity pulls your images, remove the `imagePullSecrets` entry. The backend ships with authentication off and refuses every sign-in until `global.authAllowedEmailDomains` lists your domains.
 
-Create each Secret with `kubectl create secret generic`, for example:
+| Secret              | Selected by                                                                                                                                                 | Keys                                                                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform            | the fixed name `xberg-enterprise-secrets` for a release named `xberg-enterprise`, or `secrets.databaseUrlSecret` and `global.maintenance.databaseUrlSecret` | `database-url`, `maintenance-database-url`, `jwt-secret` (32 characters or more)                                                              |
+| NATS                | `global.natsCredentials.existingSecret`, with `create: false`                                                                                               | `nats-api-password`, `nats-worker-password`, `nats-backend-password`, `nats-rag-password`, `nats-webhook-password`, `nats-bootstrap-password` |
+| Schema migrator     | `migrations.databaseUrlSecret`                                                                                                                              | the key you name                                                                                                                              |
+| Role admin          | `migrations.roleAdminDatabaseUrlSecret`                                                                                                                     | the key you name                                                                                                                              |
+| Vector-index worker | `vectorIndexWorker.databaseUrlSecret`                                                                                                                       | the key you name                                                                                                                              |
+| Vector-index broker | `vectorIndexWorker.brokerDatabaseUrlSecret`                                                                                                                 | the key you name                                                                                                                              |
+| Physical migration  | `vectorIndexWorker.physicalMigrationDatabaseUrlSecret`                                                                                                      | the key you name                                                                                                                              |
+
+Create the namespace, if you have not yet, and then the Secrets. Each NATS password is a new random value. Each database URL uses the password that you gave that login in the bootstrap:
 
 ```shell
+kubectl create namespace xberg-enterprise --dry-run=client -o yaml | kubectl apply -f -
+db='@postgres.example.com:5432/xberg'
 kubectl -n xberg-enterprise create secret generic xberg-enterprise-secrets \
-  --from-literal=database-url='postgresql://xberg_app:REPLACE_APPLICATION_PASSWORD@postgres.example.com:5432/xberg' \
-  --from-literal=maintenance-database-url='postgresql://xberg_maintenance_login:REPLACE_MAINTENANCE_PASSWORD@postgres.example.com:5432/xberg' \
+  --from-literal=database-url="postgresql://xberg_app:REPLACE_APPLICATION_PASSWORD$db" \
+  --from-literal=maintenance-database-url="postgresql://xberg_maintenance_login:REPLACE_MAINTENANCE_PASSWORD$db" \
   --from-literal=jwt-secret="$(openssl rand -hex 32)"
+kubectl -n xberg-enterprise create secret generic xberg-schema-migrator \
+  --from-literal=database-url="postgresql://xberg_schema_migrator:REPLACE_SCHEMA_MIGRATOR_PASSWORD$db"
+kubectl -n xberg-enterprise create secret generic xberg-role-admin \
+  --from-literal=database-url="postgresql://xberg_role_admin:REPLACE_ROLE_ADMIN_PASSWORD$db"
+kubectl -n xberg-enterprise create secret generic xberg-index-worker \
+  --from-literal=database-url="postgresql://xberg_index_worker_login:REPLACE_INDEX_WORKER_PASSWORD$db"
+kubectl -n xberg-enterprise create secret generic xberg-vector-index-broker \
+  --from-literal=database-url="postgresql://xberg_vector_index_broker_login:REPLACE_VECTOR_BROKER_PASSWORD$db"
+kubectl -n xberg-enterprise create secret generic xberg-vector-index-physical-migration \
+  --from-literal=database-url="postgresql://xberg_physical_migration_login:REPLACE_PHYSICAL_MIGRATION_PASSWORD$db"
+kubectl -n xberg-enterprise create secret generic xberg-nats \
+  --from-literal=nats-api-password="$(openssl rand -hex 24)" \
+  --from-literal=nats-worker-password="$(openssl rand -hex 24)" \
+  --from-literal=nats-backend-password="$(openssl rand -hex 24)" \
+  --from-literal=nats-rag-password="$(openssl rand -hex 24)" \
+  --from-literal=nats-webhook-password="$(openssl rand -hex 24)" \
+  --from-literal=nats-bootstrap-password="$(openssl rand -hex 24)"
+```
+
+The example Ingresses also need a TLS Secret for each host, unless a controller such as cert-manager issues them:
+
+```shell
+kubectl -n xberg-enterprise create secret tls xberg-enterprise-api-tls \
+  --cert=REPLACE_WITH_API_CERTIFICATE_PATH --key=REPLACE_WITH_API_KEY_PATH
+kubectl -n xberg-enterprise create secret tls xberg-enterprise-backend-tls \
+  --cert=REPLACE_WITH_BACKEND_CERTIFICATE_PATH --key=REPLACE_WITH_BACKEND_KEY_PATH
 ```
 
 Percent-encode passwords in URLs and use TLS as your database provider requires. Never use administrator URLs for runtime services. Each URL must resolve to its own login.
@@ -250,6 +333,25 @@ kubectl -n xberg-enterprise get secrets
 ```
 
 The list shows every Secret named in the table, plus `xberg-registry` if you use a registry Secret.
+
+### License file
+
+The API, backend, worker and webhook services verify a signed license file offline when they start, and refuse to start without a valid one. A Pro license token does not work here. The chart does not require the setting, so an install that omits it renders and then fails in the pods. Create a Secret from the file in the release namespace:
+
+```shell
+kubectl -n xberg-enterprise create secret generic xberg-enterprise-license \
+  --from-file=signed.license=REPLACE_WITH_LICENSE_FILE_PATH
+```
+
+Reference it in `values.yaml`:
+
+```yaml
+enterpriseLicense:
+  existingSecret: xberg-enterprise-license
+  key: signed.license
+```
+
+The chart mounts the file read-only into the product pods. See [License](/reference/enterprise-configuration/#license) for the grace window and renewal.
 
 ### NATS
 
@@ -298,15 +400,17 @@ Set these values before you deploy:
 
 | Value                                                          | Purpose                                                                                            |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `global.domain`, `global.backendDomain`                        | Primary API domain and web console and backend domain                                              |
+| `global.domain`, `global.backendDomain`                        | API and backend hostnames for Istio. They do not change the Ingress hosts                          |
+| `api.ingress.hosts`, `backend.ingress.hosts` and `.tls`        | Ingress hostnames and TLS Secrets; the defaults are `api.example.com` and `app.example.com`        |
 | `global.environment`                                           | Environment name, `production` or `development`                                                    |
 | `api.hosts`, `backend.hosts`                                   | Optional host aliases routed by Istio; they default to the global domains                          |
 | `istio.gateway.hosts`                                          | Every hostname the Istio Gateway accepts; must include all `api.hosts` and `backend.hosts` entries |
-| `{api,backend,worker,webhooks}.image.repository` and `.tag`    | Image registry, name and tag for each service                                                      |
+| `{api,backend,worker,webhooks}.image.repository` and `.digest` | Change only to pull from a mirror                                                                  |
+| `enterpriseLicense.existingSecret` and `.key`                  | The [license file](#license-file) Secret                                                           |
 | `api.ingress.className`, `.annotations`, `.tls`                | Ingress class, per-ingress annotations and TLS                                                     |
 | `worker.keda.maxReplicas`                                      | Maximum worker replicas (default 50)                                                               |
 | `webhooks.keda.maxReplicas`                                    | Maximum webhook replicas (default 10)                                                              |
-| `frontend.enabled`                                             | Deploy the web console (default `false`)                                                           |
+| `frontend.enabled`                                             | Deploy the web console (default `false`). No console image is published for Enterprise             |
 | `global.authAllowedEmailDomains`                               | Email domains that may sign in. Room invitations go only to these domains                          |
 | `api.env.OPENAPI_CONTACT_URL`, `api.env.OPENAPI_CONTACT_EMAIL` | Contact details in the generated OpenAPI document. The same keys work under `backend.env`          |
 
@@ -388,15 +492,38 @@ helm status xberg-enterprise -n xberg-enterprise | grep -E '^STATUS'
 
 The output is `STATUS: deployed`.
 
+With the bundled KEDA, the first install creates no ScaledObjects, so workers do not scale on queue depth. After it succeeds, set `keda.crdsPreinstalled: true` in `values.yaml` and run the `helm upgrade` command again.
+
 ## Create a project and an API key
 
-Enterprise projects, members and API keys live in the backend control plane. Create the first project and its API key in the web console (set `frontend.enabled=true` and sign in with your identity provider), or call the control-plane API with a session token. See [Projects and API keys](/guides/projects-and-api-keys/).
+Enterprise projects, members and API keys live in the backend control plane. Get an ID token for your account from your identity provider, with the audience set to `OIDC_AUDIENCE`, and exchange it for a session token. The first sign-in creates your first project:
+
+```shell
+export BACKEND_URL=https://REPLACE_WITH_BACKEND_DOMAIN
+export ID_TOKEN=REPLACE_WITH_ID_TOKEN
+
+SESSION=$(curl -sS --fail -X POST "$BACKEND_URL/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{\"id_token\": \"$ID_TOKEN\"}")
+export SESSION_TOKEN=$(echo "$SESSION" | jq -r .token)
+export PROJECT_ID=$(echo "$SESSION" | jq -r .project.id)
+```
+
+Then create a key for that project. The `key` field appears only once, so store it in your secret manager:
+
+```shell
+export XBERG_API_KEY=$(curl -sS --fail -X POST "$BACKEND_URL/v1/projects/$PROJECT_ID/api-keys" \
+  -H "Authorization: Bearer $SESSION_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "ingest-service"}' | jq -r .key)
+```
+
+See [Projects and API keys](/guides/projects-and-api-keys/).
 
 **Check.** The key authenticates against the data plane:
 
 ```shell
 export XBERG_URL=https://REPLACE_WITH_API_DOMAIN
-export XBERG_API_KEY=REPLACE_WITH_PROJECT_API_KEY
 curl --fail -H "Authorization: Bearer $XBERG_API_KEY" "$XBERG_URL/v1/jobs"
 ```
 
@@ -443,6 +570,8 @@ The chart can run a private MCP listener on loopback for local clients. It is of
 Rollback needs stable external credential Secrets in both the current and the target revision. Use `secrets.create=false` and stable application, maintenance, migration, role-admin and vector-worker Secret references, and keep their values available throughout the operation. Embedded chart credentials block rollback.
 
 A values-only rollback validates the existing broker contract and the desired schema before it runs the normal planner. It does not reverse broker ownership or widen migration privileges.
+
+The database must be PostgreSQL 18 or newer. An upgrade from a release before 0.8.8 also needs the [license file](#license-file) configured first.
 
 To upgrade:
 

@@ -36,7 +36,7 @@ curl -X POST https://xberg.example.com/v1/extract \
   }'
 ```
 
-The worker crawls each URL, converts HTML to Markdown, and either saves the crawled documents or fans them out as child extraction jobs. Control this with `crawl_config.save`. See [Crawling](/guides/crawling/).
+The worker crawls each URL, converts HTML to Markdown, and either stores the crawled pages or fans documents out as child extraction jobs. Control this with `crawl_config.output_mode`. See [Crawling](/guides/crawling/).
 
 ## Extract: process documents
 

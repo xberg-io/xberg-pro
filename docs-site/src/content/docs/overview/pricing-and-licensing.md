@@ -11,7 +11,7 @@ Xberg Core is MIT-licensed and free for commercial use. Xberg Pro and Xberg Ente
 2. Xberg issues your license.
 3. You install and run the product under that license.
 
-For Pro, the license is a signed token that the image verifies offline (see below). For Enterprise, the license comes with your agreement together with access to the Enterprise images.
+For Pro, the license is a signed token that the image verifies offline (see below). For Enterprise, the license comes with your agreement together with access to the Enterprise images. Since Enterprise 0.8.8, the images also verify a signed offline license at startup, mounted from a Secret that you name in the chart's `enterpriseLicense.existingSecret` and `enterpriseLicense.key` values. The token lifetime and grace period below describe Pro.
 
 Pro is one product. A valid license turns on everything Pro does, and nothing is sold as an add-on. Capabilities such as RAG and Auto-Tune are operator switches, not separate entitlements.
 

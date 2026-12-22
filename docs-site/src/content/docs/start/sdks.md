@@ -51,7 +51,7 @@ client, err := xberg.New(
 )
 ```
 
-The client reads the product from `/healthz` and gates product-specific methods accordingly. Pass `target="pro"` or `target="enterprise"` to skip that probe (`target: "pro"` in TypeScript, `xberg.WithTarget(xberg.TargetPro)` in Go). Pro serves everything on one base URL. Enterprise serves the data plane and the control plane on the same host when you use the chart's gateway routes.
+The client reads the product from `/healthz` and gates product-specific methods accordingly. Pass `target="pro"` or `target="enterprise"` to skip that probe (`target: "pro"` in TypeScript, `xberg.WithTarget(xberg.TargetPro)` in Go). Pro serves everything on one base URL. The Enterprise chart gives the data plane and the control plane separate hosts by default, so also pass `control_plane_base_url` (`controlPlaneBaseUrl` in TypeScript, `xberg.WithControlPlaneBaseURL` in Go). You can omit it when the chart's gateway routes serve both on one host.
 
 ## Next steps
 

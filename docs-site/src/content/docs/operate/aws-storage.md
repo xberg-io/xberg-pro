@@ -7,7 +7,7 @@ sidebar:
 
 **Available in:** Pro, Enterprise
 
-This configuration is shared by Xberg Pro and Xberg Enterprise. Workload identity (IRSA, EKS Pod Identity, ECS container credentials and EC2 IMDSv2) needs a release that includes AWS workload identity support. Earlier Pro images need static S3 credentials, so check the release notes of the image you deploy before relying on it.
+This configuration is shared by Xberg Pro and Xberg Enterprise. Workload identity (IRSA, EKS Pod Identity, ECS container credentials and EC2 IMDSv2) needs release 0.4.0 or later.
 
 ## Configure S3
 

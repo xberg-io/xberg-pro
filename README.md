@@ -34,11 +34,12 @@ The full comparison is in [Core, Pro and Enterprise](https://pro.xberg.io/overvi
 
 ## Pro
 
-One container plus PostgreSQL, for a single team on a single node.
+One container plus PostgreSQL 18 or newer with pgvector, for a single team on a single node.
 
 - Durable job queue and history that survive restarts
 - Storage on S3, GCS, Azure Blob or the filesystem, with presigned uploads
 - API keys and multiple projects, isolated by row-level security in the database
+- Project teammates and a private room catalog, on a single instance with filesystem storage and sign-in configured
 - Single sign-on through any OIDC provider
 - Web console with a playground, job history and settings
 - Crawling, content enrichment, and source connectors for Google Drive, Dropbox, OneDrive, SharePoint, Notion, Confluence, S3, GCS, Azure Blob and SFTP
@@ -54,13 +55,13 @@ A valid license turns on everything Pro does. Nothing is sold as an add-on.
 
 ## Enterprise adds
 
-Enterprise runs everything in Pro on your Kubernetes cluster, with the multi-user and multi-tenant layer on top:
+Enterprise runs on your Kubernetes cluster. A [few features are Pro only](https://pro.xberg.io/overview/moving-between-tiers/); over Pro it adds:
 
-- Teams, invitations and roles
+- Custom roles
 - SAML 2.0 single sign-on and SCIM provisioning
 - Registered webhook endpoints with retries, delivery history and replay
 - Document versions and diff
-- Data rooms
+- The full data-room workflow
 - Cross-project usage analytics
 - Browser-rendered crawls
 - Workers that autoscale on queue depth, down to zero
@@ -104,7 +105,7 @@ Follow [Install Xberg Pro with Docker Compose](https://pro.xberg.io/start/pro-do
 
 ## Licensing and contact
 
-Both products work the same way: you sign a license agreement, Xberg issues your license, and you run the product. Pricing is per license, by contract. A Pro license token is verified offline and is valid for 180 days, followed by a 30-day grace period. An Enterprise license comes with access to the Enterprise images. Xberg makes no phone-home call and sends no usage beacon. See [Pricing and licensing](https://pro.xberg.io/overview/pricing-and-licensing/).
+Both products work the same way: you sign a license agreement, Xberg issues your license, and you run the product. Pricing is per license, by contract. A Pro license token is verified offline and is valid for 180 days, followed by a 30-day grace period. An Enterprise license comes with access to the Enterprise images and a signed license file that the services verify offline at startup. Xberg makes no phone-home call and sends no usage beacon. See [Pricing and licensing](https://pro.xberg.io/overview/pricing-and-licensing/).
 
 To buy a license or arrange a trial, write to [contact@xberg.io](mailto:contact@xberg.io). Report security issues through the [security policy](https://github.com/xberg-io/xberg-pro/security/policy), not a public issue.
 

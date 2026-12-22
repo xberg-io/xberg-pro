@@ -60,11 +60,41 @@ curl -X POST "$XBERG_URL/v1/saved_presets" \
 
 `name`, `schema` and `preferred_call_mode` are required. The name must be unique in the project, 1 to 255 characters. Optional fields are `description`, `system_prompt` and `context_template`. The routes are `GET /v1/saved_presets` (summaries, paginated), and `GET`, `PATCH` and `DELETE` on `/v1/saved_presets/{preset_id}`. Reference a saved preset from an extraction with `options.saved_preset_id`.
 
-On Pro, a saved preset contributes its `schema`, `system_prompt` and `context_template` to an extraction. Two fields are stored and returned but do not change extraction. `preferred_call_mode` (`text_only`, `vision_only` or `text_plus_vision`) is validated on write and not applied, and `emit_citations` (default `true`) is not applied either. Results from a saved preset carry no citations. Do not rely on either field to change results.
+On Pro and Enterprise, a saved preset contributes its `schema`, `system_prompt` and `context_template` to an extraction (on Enterprise, also its [extraction settings](#saved-extraction-settings-enterprise)). Two fields are stored and returned but do not change extraction. `preferred_call_mode` (`text_only`, `vision_only` or `text_plus_vision`) is validated on write and not applied, and `emit_citations` (default `true`) is not applied either. Results from a saved preset carry no citations. Do not rely on either field to change results.
 
 ## Saved extraction settings (Enterprise)
 
 On Enterprise, a saved preset can also carry `extraction_config`, which is applied beneath request and per-file options. Pro rejects this field. Supply LLM credentials, provider URLs and PDF passwords with each extraction request; a preset never stores them.
+
+## Suggest schema changes
+
+Pro and Enterprise can propose edits to a preset schema from pages of your own completed extractions, using a model you host on Ollama or vLLM. A signed-in user selects the samples in the Playground, reviews each proposed change and saves what they accept; nothing is saved automatically. The API route is `/v1/preset-suggestions`.
+
+The feature is off until you set `XBERG_PRESET_SUGGESTION_CONFIG` to the absolute path of a model manifest (JSON), mounted into the service with its pinned tokenizer files. It requires the standard data policy. The manifest lists up to 4 models and no other keys are accepted:
+
+```json
+{
+  "models": [
+    {
+      "model": "vllm/my-model",
+      "endpoint": "http://model-host:8000/v1",
+      "tokenizer_path": "/etc/xberg/preset-suggestions/tokenizer.json",
+      "tokenizer_sha256": "<lowercase hex SHA-256 of the tokenizer file>",
+      "limits": {
+        "context_tokens": 32768,
+        "chat_template_tokens": 256,
+        "max_output_tokens": 2048,
+        "max_prompt_bytes": 65536,
+        "max_response_bytes": 65536
+      }
+    }
+  ]
+}
+```
+
+`model` is `ollama/<name>` or `vllm/<name>`, and `tokenizer_path` is absolute. Every endpoint host must be on the model endpoint allowlist: `PRO_VLM_ENDPOINT_ALLOWLIST` on Pro, and `VLM_ENDPOINT_ALLOWLIST` on Enterprise. An invalid manifest stops the service at start-up.
+
+On Enterprise, set both variables on the API. The released Helm chart has no setting that mounts files into the API, so contact [support](/more/support/) before you enable suggestions on a Helm install.
 
 ## SDK access
 

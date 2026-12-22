@@ -83,9 +83,9 @@ The RAG pod scales with KEDA on NATS JetStream consumer lag. The chart derives t
 
 ## Vector index method
 
-Enterprise uses DiskANN (pgvectorscale) by default and falls back to HNSW (pgvector only). Each collection has its own index, so collections with different embedding dimensions do not conflict.
+Enterprise uses DiskANN (pgvectorscale) by default. HNSW needs only pgvector. Each collection has its own index, so collections with different embedding dimensions do not conflict.
 
-The pgvectorscale extension is optional. On PostgreSQL servers without it, notably Cloud SQL, set the deployment-wide default to HNSW so new collections use a pgvector-only index:
+The pgvectorscale extension is optional. Version 0.9.1 of pgvectorscale provides packages for PostgreSQL 18. On servers without the extension, notably Cloud SQL, creating a DiskANN collection is refused, so set the deployment-wide default to HNSW so new collections use a pgvector-only index:
 
 - **Helm value:** `vectorstore.defaultIndexMethod: "hnsw"`
 - **Environment variable:** `XBERG_VECTORSTORE_DEFAULT_INDEX_METHOD=hnsw`, set on the `api`, `rag` and `worker` pods.
@@ -96,10 +96,10 @@ The chart default is `diskann`. Each collection can still pin an explicit `index
 
 At startup the RAG runtime can warm the models it needs. The behavior differs slightly per tier:
 
-- **Warmup scope.** Both tiers warm only the embedding presets that existing collections name, plus the named-entity model. A fresh install downloads nothing until a collection exists. `byo` and `provider:` collections warm no embedding model. Downloads run on blocking threads and never hold up an ingest.
+- **Warmup scope.** Pro and the Enterprise RAG service warm only the embedding presets that existing collections name, plus the named-entity model. A fresh install downloads nothing until a collection exists. `byo` and `provider:` collections warm no embedding model. Downloads run on blocking threads and never hold up an ingest.
 - **Pro.** Set `XBERG_RAG_WARMUP_ENABLED=true` (opt-in, default `false`) to warm both model classes. See the [Pro configuration reference](/reference/pro-configuration/).
 - **Enterprise RAG service.** Named-entity warmup always runs on boot. Embedding warmup runs only with `rag.embeddingWarmupEnabled=true` (`RAG_EMBEDDING_WARMUP_ENABLED`, default `false`). Keep recurring embedding warmup off when the number of collection presets can exceed the engine cache bound, otherwise each pass rebuilds and evicts the excess engines.
-- **Enterprise worker.** The worker warms embedding presets only when `WARM_EMBEDDING_PRESETS` (comma-separated preset names) is set. By default it warms nothing and loads models lazily on first use. It never warms the named-entity model.
+- **Enterprise worker.** The worker warms the embedding presets named in `WARM_EMBEDDING_PRESETS` (comma-separated). The chart sets it to `balanced`. Set it to an empty string to load every model on first use. It never warms the named-entity model.
 - **Cache sync.** The worker and the RAG service support `--sync-cache`, `--upload-cache` and `--cleanup-cache` modes that move model files between object storage and the local `XBERG_CACHE_DIR`, for deployments that want a warm cache ahead of time. See [Air-gapped installation](/operate/air-gapped/).
 
 Enterprise limits the process-wide engine caches with `rag.engineCache.embeddingMaxResident` and `rag.engineCache.rerankerMaxResident`. Both default to 2, and the service applies them before warmup or consumer startup. They are entry-count bounds, not hard memory ceilings, because active callers can retain an evicted engine. Set each at least as high as the number of collection presets a replica uses concurrently, or alternating requests rebuild evicted engines.

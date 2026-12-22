@@ -23,20 +23,21 @@ To upgrade an existing installation, use [Upgrades and migrations](/operate/upgr
 
 - Helm 4, `kubectl`, `curl` and `jq` on the machine that runs the install.
 - Kubernetes 1.29 or newer within [Helm's support matrix](https://helm.sh/docs/topics/version_skew/), with `amd64` or `arm64` nodes.
-- PostgreSQL 15 to 18 with the pgvector (`vector`) extension, version 0.8.0 or newer. The install machine must reach it.
+- PostgreSQL 18 or newer with the pgvector (`vector`) extension, version 0.8.0 or newer. The install machine must reach it.
 - `psql` and the GNU `timeout` command on the install machine, for the database bootstrap.
 - A Pro license token and a license to run the Pro image. [Start a 30-day trial](/start/trial/) to get a token by email. For a commercial license, contact [contact@xberg.io](mailto:contact@xberg.io). See [Licensing](/reference/licensing/).
 - Cluster nodes that can pull `ghcr.io/xberg-io/xberg-pro` anonymously, or an authorized mirror.
+- A node with at least 16 GiB of allocatable memory for the Pro pod, and a default StorageClass that can provision its 100 GiB volume. See [Memory](#memory) and [Persistent volume](#persistent-volume).
 - An ingress controller if you expose Pro externally. Use at most one of `ingress`, `gke.ingress` or `istio`.
 
 ## Download the chart
 
 Use an empty working directory. The public chart needs no registry login. Public availability does not grant an open-source license: the archive's `LICENSE` and your commercial agreement apply.
 
-Set `VERSION` to the chart release you were given, or to the latest published release. The example uses `0.7.4`:
+Set `VERSION` to the chart release you were given, or to the latest published release. The example uses `0.8.18`:
 
 ```shell
-export VERSION=0.7.4
+export VERSION=0.8.18
 export PRO_CHART="oci://us-central1-docker.pkg.dev/xberg-public-assets/helm-charts/pro"
 helm pull "$PRO_CHART" --version "$VERSION" --untar
 export PRO_CHART_DIR="$PWD/pro"
@@ -56,7 +57,7 @@ The extracted chart holds three things you use during the install:
 
 Keep the extracted chart for bootstrap, configuration, installation and upgrades. Use the bootstrap files from the same chart version you install.
 
-The released chart pins the Pro image to an exact digest, and the example values inherit it. Every chart-managed container, including database Jobs and `helm test`, uses that image. Nodes pull it anonymously, so `imagePullSecrets` stays empty.
+The released chart pins two references to exact digests: `image`, which the StatefulSet and `helm test` use, and `migrations.artifactImage`, which the database hooks use. The example values inherit both. Nodes pull them anonymously, so `imagePullSecrets` stays empty.
 
 If you use a private mirror:
 
@@ -84,15 +85,16 @@ Create an empty target database and run the bootstrap once as its PostgreSQL adm
 
 `PRO_DB_BOOTSTRAP_MODE=standard` works on every provider and needs no superuser authority. For a restricted administrator it selects the managed-PostgreSQL path automatically. AWS RDS and Google Cloud SQL use this same command. The restricted path needs:
 
-- PostgreSQL 16 or newer.
 - An administrator login with direct `CREATEROLE`, `CREATEDB` and `CREATE` on the target database, and without `BYPASSRLS` or `REPLICATION`.
 - The ability to create the `uuid-ossp`, `pgcrypto`, `btree_gin` and `vector` extensions, or a provider that preinstalls them with routines the administrator can transfer.
+
+If your administrator is a PostgreSQL superuser, use the server's initial superuser, `postgres` on a default install. With any other superuser, the bootstrap stops with `unsafe deployment capability membership graph`.
 
 Check extension availability for your engine version. The bootstrap fails before it creates Xberg roles when it cannot prepare the extensions.
 
 For AWS RDS, set `PGHOST` to the RDS endpoint and `POSTGRES_USER` to the instance master user. For RDS runtime connections, combine AWS's RDS CA bundle with the Pro image's public roots and mount it with `SSL_CERT_FILE`. For Cloud SQL, set them to the Auth Proxy endpoint and the database administrator; see [Cloud SQL](/operate/cloud-sql/).
 
-Set the connection details and the eight role passwords, then run the bootstrap. Generate each password as a distinct random value and store it in your secret manager:
+Set the connection details and the eight role passwords, then run the bootstrap. Generate each password as a distinct random value, for example with `openssl rand -hex 24`, and store it in your secret manager. The script puts passwords into connection URLs, so percent-encode an administrator password that holds characters such as `@`, `/` or `#`:
 
 ```shell
 export PGHOST=postgres.example.com
@@ -177,7 +179,7 @@ The license-file substitution removes CR and LF bytes that text files may end wi
 
 The TLS Secret is unnecessary when `ingress.enabled=false` or your ingress controller issues the certificate.
 
-For any [source connector](/guides/source-connectors/), add both `INTEGRATION_KEK` and `INTEGRATION_STATE_SECRET` to `xberg-pro-secrets`. Each must be the base64 encoding of 32 random bytes. Without them the integration hub answers `503`, and Pro refuses a configuration that contains only one of them.
+For any [source connector](/guides/source-connectors/), add both `INTEGRATION_KEK` and `INTEGRATION_STATE_SECRET` to `xberg-pro-secrets`. Each must be the base64 encoding of 32 random bytes. Without them the integration hub answers `503`, and Pro refuses a configuration that contains only one of them. Back up both and keep them across upgrades: stored credentials need the same `INTEGRATION_KEK` to decrypt.
 
 **Check.** All seven Secrets exist:
 
@@ -441,13 +443,19 @@ The response is a JSON usage report. Continue with the [quickstart](/start/quick
 When `helm install` or `helm upgrade` stops with `Job Failed` for a migration hook, read the hook's pod first:
 
 ```shell
-kubectl -n xberg-pro describe pod -l job-name=xberg-pro-topology-guard
+kubectl -n xberg-pro describe pod -l job-name=xberg-pro-migration-artifact-preflight
 kubectl -n xberg-pro get events --sort-by=.lastTimestamp | grep -i -E 'pull|deadline'
 ```
 
 An image pull failure is the first cause to check. The pod shows `ImagePullBackOff` with the image name, and the events carry the registry response, for example `401 Unauthorized`. Confirm the image reference and anonymous pull access for the public defaults. For a private mirror, configure its credentials in `imagePullSecrets` and run the install again.
 
-The first hook, the topology guard, pulls the same Pro image as the StatefulSet, so a pull failure stops it within two minutes and leaves the failed pod for inspection. For another hook, replace the `job-name` label value with the Job name from the Helm message.
+The first hook, `xberg-pro-migration-artifact-preflight`, pulls the migration image. The next one, `xberg-pro-postgres-version`, fails with `PostgreSQL 18 or newer is required` when the database is older:
+
+```shell
+kubectl -n xberg-pro logs job/xberg-pro-postgres-version
+```
+
+For another hook, replace the Job name with the one from the Helm message.
 
 ## If the migration hook fails
 
@@ -488,7 +496,7 @@ When an installation already has a fleet control record, maintenance needs two v
 - `migrations.maintenanceOperationId`, a UUID that identifies the operation.
 - `migrations.maintenanceExpectedEpoch`, which must match the observed control epoch.
 
-A failed operation keeps its fence until it is recovered, and a different operation cannot take over implicitly. Support handles that recovery; see [If the migration hook fails](#if-the-migration-hook-fails). Migration hooks require the `READ COMMITTED` transaction default.
+A failed operation keeps its fence until it is recovered, and a different operation cannot take over implicitly. Support handles that recovery; see [If the migration hook fails](#if-the-migration-hook-fails). One case has a documented procedure: chart 0.8.16 and later can replace a failed upgrade to Pro 0.8.12 through `migrations.maintenanceRecovery`, as described under "Migration modes" in the chart's `charts/_distribution/README.md`. Migration hooks require the `READ COMMITTED` transaction default.
 
 An installation from before chart 0.7 has no initialized schema bridge, so its first upgrade needs a one-time bootstrap. Contact [support](/more/support/) before that upgrade. Other version-specific preparation, including SQL supplements for older bootstraps, is in [Upgrades and migrations](/operate/upgrades/).
 

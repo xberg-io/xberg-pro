@@ -1,17 +1,17 @@
 ---
 title: Teams and roles
-description: Invite members to a project, assign Owner or Member roles, and define custom roles with granular permissions.
+description: Invite members to a project, assign Owner or Member roles, and, on Enterprise, define custom roles with granular permissions.
 sidebar:
   order: 22
 ---
 
-**Available in:** Enterprise
+**Available in:** Enterprise. Pro supports a subset; see [Teammates on Pro](#teammates-on-pro).
 
-Teams and roles control who can do what in an Enterprise project.
+Teams and roles control who can do what in a project.
 
 Each member holds a base role, Owner or Member, and can also hold custom roles that grant specific permissions. Custom roles are also what [SCIM group mappings](/guides/scim/) and role-bound API keys point at.
 
-These routes belong to the backend control plane. Call them with a session token for a signed-in project member, or use the Team page of the web console. Enable the web console with `frontend.enabled=true` in the chart values.
+The sections from here to [Teammates on Pro](#teammates-on-pro) describe Enterprise. These routes belong to the backend control plane. Call them with a session token for a signed-in project member, or use the Team page of the web console. Enable the web console with `frontend.enabled=true` in the chart values.
 
 ## Base roles
 
@@ -76,3 +76,14 @@ A member's effective permissions are the union of all their roles. The full list
 ## Role-bound API keys
 
 `POST /v1/projects/{id}/api-keys/role-bound` issues a key limited to one custom role. A service that only submits documents then holds a key that cannot manage members or read the audit log. See [Projects and API keys](/guides/projects-and-api-keys/).
+
+## Teammates on Pro
+
+Standard singleton Pro with filesystem storage and configured sign-in lets signed-in users invite teammates with the `OWNER` or `MEMBER` role, from the dashboard or the API. API keys cannot manage members.
+
+- `POST /v1/projects/{project_id}/invitations` creates a single-use invitation that lasts 72 hours. Pro returns the token to the caller, who delivers it to the invitee. Only an owner can invite another owner.
+- The invitee signs in through OIDC with the invited, verified email address and accepts with `POST /v1/invitations/accept`.
+- `GET /v1/projects/{project_id}/members` lists members.
+- With a usable license, an owner can remove a manually added `MEMBER` with `DELETE /v1/projects/{project_id}/members/{membership_id}`. The membership ID differs from the user ID. Their room grants in the project are removed too. If the teammate owns a room, transfer it first, or the request answers `409`.
+
+A project invitation does not grant access to a data room; see [Rooms on Pro](/guides/data-rooms/#rooms-on-pro).

@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Xberg Pro runs as one container that serves the REST API on port 8080, the bundled web console on port 3000 and Prometheus metrics on port 9090. PostgreSQL is the only other service. Documents and results go to local disk by default, or to S3, GCS or Azure Blob Storage.
+Xberg Pro runs as one container that serves the REST API on port 8080, the bundled web console on port 3000 and Prometheus metrics on port 9090. PostgreSQL 18 or newer with pgvector is the only other service, and the Compose file below runs it for you. Documents and results go to local disk by default, or to S3, GCS or Azure Blob Storage.
 
 Use this page for a single host: an evaluation, a proof of concept or a small production deployment. For Kubernetes, use [Install Xberg Pro with Helm](/start/pro-helm/).
 
@@ -32,10 +32,10 @@ The Pro image is published for `linux/amd64` and `linux/arm64`.
 
 You do not need access to any private repository. The Pro Helm chart is public, and its archive carries the database bootstrap script and SQL that the Compose stack mounts. The same chart release also names the image digest that matches those files.
 
-Download the chart and look up the image. Set `VERSION` to the chart release you were given, or to the latest published release. The example uses `0.7.4`:
+Download the chart and look up the image. Set `VERSION` to the chart release you were given, or to the latest published release. The example uses `0.8.18`:
 
 ```shell
-export VERSION=0.7.4
+export VERSION=0.8.18
 mkdir xberg-pro && cd xberg-pro
 helm pull oci://us-central1-docker.pkg.dev/xberg-public-assets/helm-charts/pro \
   --version "$VERSION" --untar
@@ -49,55 +49,15 @@ Set `PRO_IMAGE` to the `repository` and `digest` that the output shows:
 export PRO_IMAGE="REPLACE_WITH_REPOSITORY@REPLACE_WITH_DIGEST"
 ```
 
-Copy the bootstrap files into the working directory. The Compose file mounts `scripts/` as the bootstrap script directory and `sql/` as the schema directory:
+Copy the bootstrap files into the working directory. The Compose file mounts `scripts/` as the bootstrap script directory and `sql/` as the schema directory. The first script creates the database roles and schema, and the second turns on vector-index processing after the first start:
 
 ```shell
 mkdir -p scripts sql
 cp "$PRO_CHART_DIR"/charts/_distribution/files/pro-db-bootstrap.sh scripts/
+cp "$PRO_CHART_DIR"/charts/_distribution/files/pro-db-claims-enable.sh scripts/
 cp "$PRO_CHART_DIR"/charts/_distribution/files/*.sql sql/
-```
-
-The chart archive does not carry the small script that turns on vector-index processing after the first start, because the Helm chart does that in a hook. Create it for Compose. Expand the block, copy it as is and do not edit it:
-
-<details>
-<summary>Create <code>scripts/pro-db-claims-enable.sh</code></summary>
-
-```shell
-cat > scripts/pro-db-claims-enable.sh <<'SCRIPT'
-#!/bin/sh
-set -eu
-
-physical_migration_role=xberg_physical_migration_login
-
-: "${POSTGRES_DB:?POSTGRES_DB is required}"
-: "${POSTGRES_PHYSICAL_MIGRATION_PASSWORD:?POSTGRES_PHYSICAL_MIGRATION_PASSWORD is required}"
-
-PGPASSWORD="$POSTGRES_PHYSICAL_MIGRATION_PASSWORD" \
-  PGOPTIONS='-c role=xberg_vector_index_activation_admin' \
-  psql --set=ON_ERROR_STOP=1 --username "$physical_migration_role" --dbname "$POSTGRES_DB" <<'SQL'
-SELECT to_regrole('xberg_vector_index_activation_admin') IS NOT NULL AS activation_role_exists
-\gset
-\if :activation_role_exists
-  SELECT to_regprocedure(
-    'vector_control.set_vector_index_ddl_worker_claims_enabled(boolean)'
-  ) IS NOT NULL AS setter_exists
-  \gset
-  \if :setter_exists
-    SELECT vector_control.set_vector_index_ddl_worker_claims_enabled(TRUE);
-  \else
-    DO $body$ BEGIN RAISE EXCEPTION 'vector index claims setter is missing'; END $body$;
-  \endif
-\else
-  DO $body$ BEGIN RAISE EXCEPTION 'vector index activation role is missing'; END $body$;
-\endif
-SQL
-SCRIPT
 chmod +x scripts/*.sh
 ```
-
-</details>
-
-The script fails with a named error when its prerequisites are missing, which means the bootstrap and the image come from different releases.
 
 Always take the bootstrap files from the chart release that matches the image you run. Mixing versions fails the schema checks at startup.
 
@@ -181,6 +141,7 @@ services:
       - ./scripts/pro-db-bootstrap.sh:/docker-entrypoint-initdb.d/00-pro-db-bootstrap.sh:ro
       - ./sql:/schema:ro
       - postgres-socket:/var/run/postgresql
+      - postgres-data:/var/lib/postgresql
 
   db-bootstrap:
     image: pgvector/pgvector:pg18
@@ -210,6 +171,7 @@ services:
       POSTGRES_MIGRATION_PASSWORD: "${PRO_POSTGRES_MIGRATION_PASSWORD}"
       PRO_DB_INITIALIZE_SCHEMA: "false"
       PRO_DB_DEFER_CLAIMS_ENABLE: "true"
+      PRO_NAMED_ROOM_INVITATION_EXECUTE: "${PRO_NAMED_ROOM_INVITATION_EXECUTE:-false}"
     entrypoint: ["/bootstrap/pro-db-bootstrap.sh"]
     volumes:
       - ./scripts:/bootstrap:ro
@@ -311,6 +273,7 @@ services:
 
 volumes:
   xberg-data:
+  postgres-data:
   postgres-socket:
 ```
 
@@ -334,6 +297,8 @@ Start the stack and wait for the readiness check, then enable the vector-index c
 docker compose --env-file .env.pro -f docker-compose.pro.yml up --detach --wait pro
 docker compose --env-file .env.pro -f docker-compose.pro.yml run --rm --no-deps db-claims-enable
 ```
+
+The PostgreSQL data lives in the `postgres-data` volume, and documents and results live in `xberg-data`. Both survive `docker compose down`. `docker compose down --volumes` deletes them, so back up first.
 
 On a new volume, the PostgreSQL init hook creates the roles and applies the schema before Pro starts. The first start also pulls the image and can take a few minutes.
 
@@ -428,10 +393,27 @@ For S3 credentials, the AWS credential chain and the Azure and GCS settings, see
 
 ## Upgrade
 
-Pro stops while the packaged role and schema migrations run. The upgrade is a maintenance interval, not a rolling update. Plain `docker compose up` does not drain a running instance before the migration, so use this sequence:
+If your `docker-compose.pro.yml` has no `postgres-data` volume, first [move the database to a named volume](#move-the-database-to-a-named-volume).
 
-1. Back up the PostgreSQL volume and the `xberg-data` volume. See [Backup and restore](/operate/backup-and-restore/).
-2. Download the chart release for the new version as in [step 1](#1-get-the-install-files), then copy `pro-db-bootstrap.sh` and the `*.sql` files over the ones in `scripts/` and `sql/`.
+Pro stops while the packaged role and schema migrations run. The upgrade is a maintenance interval, not a rolling update.
+
+Plain `docker compose up` does not drain a running instance before the migration, so use this sequence:
+
+1. Take a [cold backup](/operate/backup-and-restore/#docker-compose-cold-backup) of the database and `xberg-data` volumes.
+
+2. Download the chart release for the new version into its own directory, because `helm pull --untar` does not overwrite the `pro` directory from the install. Then copy the bootstrap files over the old ones, and read the new image digest:
+
+   ```shell
+   export VERSION=REPLACE_WITH_NEW_VERSION
+   helm pull oci://us-central1-docker.pkg.dev/xberg-public-assets/helm-charts/pro \
+     --version "$VERSION" --untar --untardir "release-$VERSION"
+   export PRO_CHART_DIR="$PWD/release-$VERSION/pro"
+   cp "$PRO_CHART_DIR"/charts/_distribution/files/pro-db-bootstrap.sh \
+     "$PRO_CHART_DIR"/charts/_distribution/files/pro-db-claims-enable.sh scripts/
+   cp "$PRO_CHART_DIR"/charts/_distribution/files/*.sql sql/
+   helm show values "$PRO_CHART_DIR" | sed -n '/^image:/,/^imagePullSecrets:/p'
+   ```
+
 3. Set `PRO_IMAGE` in `.env.pro` to the digest that release names, and pull it:
 
    ```shell
@@ -455,3 +437,39 @@ Pro stops while the packaged role and schema migrations run. The upgrade is a ma
 On an existing volume, `db-bootstrap` rotates the nine role passwords to the values in `.env.pro`, repairs role membership and rebuilds the grants. Keep all nine passwords stable between routine restarts, because changing one is a credential rotation. A bootstrap failure leaves Pro stopped. Fix the reported error and rerun the same step. Read the release notes for the target version first, and see [Upgrades](/operate/upgrades/) for the policy across versions.
 
 Do not downgrade across a schema-ownership boundary by starting an older image. Contact [support](/more/support/) for a version-specific rollback plan.
+
+### Move the database to a named volume
+
+A Compose file without the `postgres-data` volume keeps the database in an anonymous Docker volume. Adding the named volume alone starts an empty database, so copy the data first. Keep the existing containers: do not run `down` before this procedure.
+
+1. In `docker-compose.pro.yml`, add `- postgres-data:/var/lib/postgresql` under the `postgres` service's `volumes:`, and `postgres-data:` under the top-level `volumes:`.
+
+2. Stop the stack, then copy the old volume into the new one. You need free disk space equal to the size of the database.
+
+   ```shell
+   (
+     set -eu
+     compose="docker compose --env-file .env.pro -f docker-compose.pro.yml"
+     container=$($compose ps --all --quiet postgres)
+     [ -n "$container" ] || { echo "No postgres container found" >&2; exit 1; }
+     old=$(docker inspect "$container" \
+       --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Name}}{{end}}{{end}}')
+     [ -n "$old" ] || { echo "No database volume found" >&2; exit 1; }
+     config=$($compose config --format json)
+     new=$(echo "$config" | jq -r '.volumes["postgres-data"].name')
+     if docker volume inspect "$new" >/dev/null 2>&1; then
+       echo "Volume $new already exists; inspect it before you continue" >&2
+       exit 1
+     fi
+     $compose stop
+     docker volume create --label com.docker.compose.project="$(echo "$config" | jq -r .name)" \
+       --label com.docker.compose.volume=postgres-data "$new"
+     docker run --rm -v "$old:/from:ro" -v "$new:/var/lib/postgresql" \
+       pgvector/pgvector:pg18 cp -a /from/. /var/lib/postgresql/
+     echo "Copied $old to $new"
+   )
+   ```
+
+   Continue only if the last line reports the copy. The old volume is not changed.
+
+3. Start the stack as in [step 4](#4-start-pro). Docker keeps the old volume until you remove it.

@@ -7,20 +7,22 @@ sidebar:
 
 Every request to the Xberg API carries an API key as a bearer token. Create live keys in the console under **API keys**; they start with `kz_`. Pro and Enterprise issue the same key format with the same `read` and `write` scopes.
 
+The one exception is a Pro deployment that an operator runs with `PRO_AUTH_MODE=disabled`. It serves a single local workspace without login or API keys, so anyone who can reach it has access. The default is `required`.
+
 A live key is 32 characters (`kz_` plus 29 Base62 characters) and belongs to a single project. The console shows the plaintext once, at creation, so store it somewhere safe. Keys support an optional expiry, and a key is refused after its expiry time.
 
 ## Key scopes
 
 Each key has a scope that you choose at creation and see in the key list.
 
-| Scope   | Allowed requests                                                        |
-| ------- | ----------------------------------------------------------------------- |
-| `write` | Every request. This is the default.                                     |
-| `read`  | `GET`, `HEAD`, `OPTIONS` and `TRACE` only. Any other method gets `403`. |
+| Scope   | Allowed requests                                                                        |
+| ------- | --------------------------------------------------------------------------------------- |
+| `write` | Every request. This is the default.                                                     |
+| `read`  | `GET`, `HEAD`, `OPTIONS`, `TRACE` and `POST /v1/jobs/status`. Other requests get `403`. |
 
 Give a reporting integration a `read` key, so a leaked credential cannot submit jobs, change webhooks or create keys. The scope is fixed for the life of a key. To change it, create a new key and revoke the old one.
 
-The rule follows the HTTP method, not the endpoint. A few endpoints read data but use `POST`, such as `POST /v1/rag/collections/{name}/retrieve`. A `read` key cannot call them, so use a `write` key for an integration that needs them.
+Apart from the batch job status lookup, the rule follows the HTTP method, not the endpoint. A few other endpoints read data but use `POST`, such as `POST /v1/rag/collections/{name}/retrieve`. A `read` key cannot call them, so use a `write` key for an integration that needs them.
 
 A refused request is recorded in the project's audit log with the key as the actor. The log keeps one row per key per reason per five minutes, so a client that retries with a refused key does not flood it.
 

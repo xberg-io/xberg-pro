@@ -21,6 +21,7 @@ One record exists per message, under the key `<stream>.<stream sequence>`. A rec
 | `deliveries`                       | How many times the consumer received the message.                                                             |
 | `reason`                           | The `Term` reason, when the worker gave one.                                                                  |
 | `payload_base64`                   | The message payload, base64 encoded. Absent when the stream had already dropped the message.                  |
+| `message_id`                       | The `Nats-Msg-Id` of the publish. Absent when the publisher set none or the stream had dropped the message.   |
 | `recorded_at`                      | When the record was written.                                                                                  |
 
 Records expire after 30 days.

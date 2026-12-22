@@ -29,8 +29,9 @@ The dashboards expect Grafana datasources with these UIDs:
 | UID     | Backend |
 | ------- | ------- |
 | `loki`  | Logs    |
-| `tempo` | Traces  |
 | `mimir` | Metrics |
+
+No shipped panel queries a trace datasource.
 
 If your datasources use different UIDs, update the `uid` references in the dashboard JSON before you import it. The dashboards use standard Grafana templating, so you can adapt panel queries to your own label set.
 

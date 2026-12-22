@@ -5,11 +5,11 @@ sidebar:
   order: 23
 ---
 
-**Available in:** Enterprise
+**Available in:** Enterprise. Pro has a private room catalog with a subset of these features; see [Rooms on Pro](#rooms-on-pro).
 
 Data rooms share an ordered set of a project's documents with members, invited guests or, once published, anyone who holds the public link.
 
-Rooms live in the Enterprise API under `/v1/rooms`. On Pro, every room method fails before it sends a request.
+Rooms live under `/v1/rooms`. The sections up to [Rooms on Pro](#rooms-on-pro) describe Enterprise.
 
 ## Enable data rooms
 
@@ -155,6 +155,18 @@ Set data room limits under `api.env` in the chart values. Each value is a whole 
 
 Set `API_TRUSTED_PROXY_CIDRS` and `API_TRUSTED_PROXY_HOPS` under `api.env` when a reverse proxy sits in front of the API. The two public limits then key on the client address in `X-Forwarded-For`; without them, every visitor behind the proxy shares one limit. Per-project limit overrides are available through [support](/more/support/). A refused request carries `Retry-After`.
 
+## Rooms on Pro
+
+Pro serves rooms on Standard singleton deployments with filesystem storage and configured sign-in. Every room call needs a signed-in person; API keys are refused. `GET /healthz` reports `room_catalog_enabled`.
+
+- **Items.** A room holds documents registered with `POST /v1/extract/registered`, which takes one inline file and uses the default extraction plan. Adding an item pins its newest finished version.
+- **Members and sharing.** Room roles, member management, ownership transfer, leaving and sharing links work as described above. Named email invitations also need the operator to set `migrations.namedRoomInvitationExecute: true` in the Pro chart, or the [Compose equivalent](/reference/pro-configuration/).
+- **Reading.** Room readers see item metadata and a text preview of the pinned result. Page images are not available.
+- **Downloads.** Original files are off by default. A project room manager enables them per room with `PUT /v1/rooms/{room_id}/signed-original-policy`, sending `{"enabled": true}` and the room version in `If-Match`. Only signed-in readers can download.
+- **Public metadata.** Off by default; set `PRO_ROOM_PUBLIC_METADATA_ENABLED=true`. A publisher stages a reviewed revision and then approves it with `POST /v1/rooms/{room_id}/publication/approval`; an approval lasts 24 hours. Visitors see room and item metadata only, never content or files. Pro has no live mode.
+- **Deletion.** A deleted room can be restored for 30 days and is then purged.
+- **Limits.** A project holds at most 100 rooms, and a room at most 500 items and 100 people. The `DATA_ROOM_*` variables above do not apply.
+
 ## SDKs
 
-All three SDKs wrap these routes with typed errors for `412`, `428` and `data_room.disabled`. See the [data rooms guide](https://docs.sdks.xberg.io/guides/data-rooms/) for the client methods and retry behavior.
+All three SDKs wrap these routes with typed errors for `412`, `428` and `data_room.disabled`. Some room methods are Enterprise only and fail on Pro before sending a request. See the [data rooms guide](https://docs.sdks.xberg.io/guides/data-rooms/) for the client methods and retry behavior.

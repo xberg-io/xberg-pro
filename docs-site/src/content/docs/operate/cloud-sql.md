@@ -15,7 +15,7 @@ The bootstrap script ships in the chart archive for both products. It runs from 
 
 | Requirement        | Detail                                                                                                                                                                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Version            | PostgreSQL 15 to 18. The non-superuser bootstrap supports 16 to 18. PostgreSQL 15 needs a true superuser.                                                                                                     |
+| Version            | PostgreSQL 18 or newer. The chart's Cloud SQL role bootstrap (`cloudSqlRoleBootstrap`) requires 18.x.                                                                                                         |
 | Extensions         | `uuid-ossp`, `pgcrypto`, `btree_gin` and `vector` (pgvector 0.8.0 or newer). The administrator must be able to create them.                                                                                   |
 | Optional extension | `vectorscale` for DiskANN indexes. Cloud SQL does not offer it, so the product uses the pgvector HNSW path. On Enterprise set `vectorstore.defaultIndexMethod: hnsw`.                                         |
 | Administrator      | A login with `LOGIN`, `CREATEROLE`, `CREATEDB` and database `CREATE`, without `SUPERUSER`, `BYPASSRLS` or `REPLICATION`. Provider role names such as `cloudsqlsuperuser` or `rds_superuser` are not required. |

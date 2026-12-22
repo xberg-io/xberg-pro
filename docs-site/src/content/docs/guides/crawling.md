@@ -39,7 +39,7 @@ Pro validates `crawl_config` against an allowlist, so a misspelled key fails the
 
 | Key                                          | Purpose                                                                    |
 | -------------------------------------------- | -------------------------------------------------------------------------- |
-| `max_depth`                                  | How many link hops from the seed to follow. At most 5                      |
+| `max_depth`                                  | How many link hops from the seed to follow. The default is 2, at most 5    |
 | `max_pages`                                  | Cap on pages fetched. The default is 1 and the maximum is 10,000           |
 | `max_concurrent`                             | Concurrent requests. The default is 10 and the maximum is 32               |
 | `stay_on_domain`, `allow_subdomains`         | Scope the crawl to the seed's host, optionally with subdomains             |
@@ -75,11 +75,12 @@ curl -N "$XBERG_URL/v1/crawl-jobs/$CRAWL_JOB_ID/events" \
   -H "Authorization: Bearer $XBERG_API_KEY"
 ```
 
-Events report each crawled page, discovered URL and error, and a final completion event with the page count. A crawl that this instance is not running, such as one that finished earlier, has no live stream. A webhook on the request receives one `crawl.completed` or `crawl.failed` callback per crawl parent; see [Webhooks](/guides/webhooks/).
+Events report each crawled page, discovered URL and error, and a final completion event with the page count. Subscribing to a crawl that finished earlier returns one event with its recorded outcome and closes the stream. A webhook on the request receives one `crawl.completed` or `crawl.failed` callback per crawl parent; see [Webhooks](/guides/webhooks/).
 
 ## Limits
 
-- The crawl fetches over plain HTTP. A configuration that only makes sense with a browser, which means `browser.mode: "always"`, `browser.stealth` or a named `browser.backend`, or one that names a proxy or bypass provider, is refused with `422`. Xberg does this instead of silently returning an unrendered page. On Pro this is the case for every deployment.
+- Xberg Pro crawls over plain HTTP. A configuration that needs a browser (`browser.mode: "always"`, `browser.stealth: true` or a named `browser.backend`), or one that names a proxy or bypass provider, is refused with `422` instead of returning an unrendered page.
+- Xberg Enterprise can render pages in a browser. It refuses `proxy` and `bypass` with `400`.
 - `CRAWL_WALL_CLOCK_SECS` bounds the page-production phase of one crawl. The default is 1500, and the accepted range is 300 to 1740. A crawl that overruns it fails.
 - A request carries at most 10 inline documents and 100 seed URLs.
 - A `400` names an unknown `crawl_config` key or a value above a maximum. A `503` means crawl extraction is not available on this instance.

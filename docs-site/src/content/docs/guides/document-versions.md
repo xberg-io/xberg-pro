@@ -22,7 +22,7 @@ curl -X POST "$XBERG_URL/v1/extract" \
   -F "document_id-contract.pdf=3f0c6c2e-8d1b-4a53-9a4e-52c1d0b7e9aa"
 ```
 
-In a JSON request, set `document_id` on the document entry. When you omit it, the server mints a new identifier and the extraction starts a new lineage.
+In a JSON request, set `document_id` on the document entry. A presigned upload takes `documents[].document_id` on `POST /v1/uploads/presign`, and the version is assigned at confirmation; without it, the upload is not tracked in document history. When you omit it, the server mints a new identifier and the extraction starts a new lineage.
 
 The `202` response lists one entry under `documents` for each submission, with the `document_id` and the `version_sequence` it received. Keep the `document_id` in your own records; it is the handle for every call below.
 

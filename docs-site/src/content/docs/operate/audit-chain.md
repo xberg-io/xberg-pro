@@ -31,7 +31,7 @@ The command exits `0` when the chain is intact and non-zero when it is broken, s
 
 ## One project per run
 
-The verifier takes exactly one project ID and does not sweep. Row-level security isolates each project's audit rows and no role bypasses it, so the verifier cannot list projects. Drive the command from a project list you keep outside the database. A run without a matching project fails instead of reporting an empty chain as intact.
+The verifier takes exactly one project ID and does not sweep. Row-level security isolates each project's audit rows and no role bypasses it, so the verifier cannot list projects. Drive the command from a project list you keep outside the database. A project ID that matches no audit rows, including a mistyped one, is reported as intact. Check each ID against your project list.
 
 ## Read a break
 

@@ -16,19 +16,22 @@ Pro wraps the same engine in a service. Your extraction settings and result shap
 
 ## Pro to Enterprise
 
-Enterprise serves all of Pro's API except the license endpoint and Pro's local-storage upload. The SDKs use one client for both, so changing tiers means changing the base URL and credentials.
+Enterprise and Pro share the extraction, job, RAG and enrichment APIs. The SDKs use one client for both, so for those calls changing tiers means changing the base URL and credentials. Check these differences first:
+
+- The license endpoint, Pro's local-storage upload, keyed and registered submission (`/v1/extract/keyed`, `/v1/extract/registered`), classification discovery and the signed-original and publication-approval room routes exist only on Pro.
+- Enterprise refuses the `classification`, `chunk_classification`, `captioning` and `summarization` [enrichment](/guides/enrichment/) options.
 
 What Enterprise adds is the multi-user and multi-tenant layer:
 
-- Teams, invitations and owner and member roles
+- Custom roles, role-bound API keys and member role changes
 - SAML 2.0 and SCIM provisioning
 - Registered webhook endpoints with delivery history and replay
 - Document versions and diff
-- Data rooms
+- The full data room workflow, including public content and downloads
 - Cross-project usage analytics
 - Horizontal scale with workers that scale on queue depth
 
-Enterprise installs from a private Helm chart and private images, by arrangement. See [Enterprise Helm](/start/enterprise-helm/).
+Enterprise installs from a public Helm chart with private images, by arrangement. See [Enterprise Helm](/start/enterprise-helm/).
 
 ## Moving data
 
@@ -36,4 +39,4 @@ Jobs, projects and API keys live in each deployment's PostgreSQL database. Plan 
 
 ## Moving down
 
-The extraction results are plain data in your storage, so they stay readable on any tier. Capabilities that exist only on Enterprise, such as registered webhook endpoints, teams and data rooms, are not available after a move to Pro.
+The extraction results are plain data in your storage, so they stay readable on any tier. Capabilities that exist only on Enterprise, such as registered webhook endpoints, custom roles and full data rooms, are not available after a move to Pro.

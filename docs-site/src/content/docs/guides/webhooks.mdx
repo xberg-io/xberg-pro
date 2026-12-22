@@ -11,14 +11,14 @@ import { Tabs, TabItem } from "@astrojs/starlight/components";
 
 Xberg sends your URL a signed HTTP POST when a job reaches a terminal status, so you do not poll for results.
 
-Both products deliver the same body, the same headers and the same retry schedule, so a receiver written against Pro works unchanged on Enterprise. The difference is how you register the URL:
+Both products deliver the same body and the same headers, so a receiver written against Pro works unchanged on Enterprise. They differ in how you register the URL and in the [retry delays](#retries):
 
 | Mode            | Available in    | Registered with                                                  |
 | --------------- | --------------- | ---------------------------------------------------------------- |
 | Inline webhook  | Pro, Enterprise | A `webhook` object on each request                               |
 | Managed webhook | Enterprise      | A project-level subscription, once, through the API or web console |
 
-On Pro, delivery runs inside the service and never blocks extraction. `PRO_WEBHOOK_MAX_RETRIES` sets the attempt count. The default is 5, and a value outside 1 to 10 stops the service at start-up. On Enterprise, deliveries are queued and survive restarts, which gives at-least-once delivery. Every retry adds jitter, so jobs that fail together do not retry together.
+On Pro, delivery runs inside the service and never blocks extraction. `PRO_WEBHOOK_MAX_RETRIES` sets the attempt count. The default is 5, and a value outside 1 to 10 stops the service at start-up. On Enterprise, deliveries are queued and survive restarts, which gives at-least-once delivery.
 
 ## Inline webhooks
 
@@ -34,7 +34,7 @@ curl -X POST "$XBERG_URL/v1/extract" \
 | Field      | Rule                                                                                                                                       |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `url`      | Required. Must be `https://` and must not embed credentials. Private, loopback and metadata-service destinations are denied               |
-| `secret`   | Optional HMAC-SHA256 signing secret. Without it, the delivery carries no signature                                                         |
+| `secret`   | Optional HMAC-SHA256 signing secret, 1-255 characters. Without it, the delivery carries no signature                                       |
 | `metadata` | Optional string map echoed back in the payload. At most 100 entries, keys of 1-255 characters, values up to 1024 characters, 8192 bytes overall |
 
 A bad `webhook` object fails the request with `400`.
@@ -60,7 +60,7 @@ curl -X POST "$XBERG_URL/v1/projects/$PROJECT_ID/webhooks" \
 
 The response returns the signing `secret` once, including when you supplied it. Store it in your secret manager. Omit `secret` to have the server generate one. Other routes under `/v1/projects/{id}/webhooks/{wh_id}` read, update and delete a subscription, and `POST .../test` sends a synthetic payload (`"event": "test"`) through the same deliverer, with the same signature and headers, so you can verify your handler before you go live.
 
-Supported events are `job.completed`, `job.failed`, `job.cancelled`, `crawl.completed` and `crawl.failed`. The crawl events are also sent to inline webhooks on crawl requests, on Pro and Enterprise.
+Supported events are `job.completed`, `job.failed`, `job.cancelled`, `crawl.completed`, `crawl.failed`, `auto_tune.completed` and `auto_tune.failed`. The crawl and auto-tune events are also sent to inline webhooks on the matching requests, on Pro and Enterprise.
 
 ## Payload
 
@@ -97,6 +97,26 @@ A cancelled job (`DELETE /v1/jobs/{id}`) sends `job.cancelled` with neither `res
 - `metadata` appears only for inline webhooks that supplied it.
 - `results` is one extracted document, in the same shape as an entry of `results` in `GET /v1/jobs/{id}/result`. It is present on `job.completed` when it fits in 100 KiB. Otherwise fetch the result from `GET /v1/jobs/{id}/result`.
 
+A `crawl.completed` or `crawl.failed` body describes the crawl, not one document, and never carries `results`:
+
+```json
+{
+  "event": "crawl.completed",
+  "event_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567892",
+  "crawl_job_id": "0190f1a2-7b3c-7d4e-9f10-112233445566",
+  "timestamp": "2026-06-20T14:09:11.481632+00:00",
+  "status": "partial_success",
+  "progress": {
+    "pages_crawled": 42,
+    "documents_discovered": 7,
+    "documents_extracted": 6,
+    "documents_failed": 1
+  }
+}
+```
+
+`status` is `completed` or `partial_success` on `crawl.completed`, and `failed` on `crawl.failed`, which also carries an `error` object with a crawl-specific `code`.
+
 Deliveries carry these headers:
 
 | Header | Value |
@@ -106,7 +126,7 @@ Deliveries carry these headers:
 | `X-Webhook-Signature` | `t=<unix seconds>,v1=<hex>`, present when a secret is configured |
 | `traceparent` | W3C trace context, for correlating the delivery with server-side spans |
 
-The endpoint must respond within 30 seconds on Pro by default (`PRO_WEBHOOK_HTTP_TIMEOUT_SECS`, 1-300). Plain `http://` is rejected.
+The endpoint must respond within 30 seconds. On Pro, `PRO_WEBHOOK_HTTP_TIMEOUT_SECS` (1-300) sets the request timeout, but raising it above 30 does not give a `job.*` callback more time. Plain `http://` is rejected.
 
 ## Verify the signature
 
@@ -240,10 +260,12 @@ func receive(w http.ResponseWriter, r *http.Request) {
 
 ## Retries
 
-Delivery is at least once, on the same schedule for both tiers. If your endpoint returns a non-2xx status or times out:
+Delivery is at least once. If your endpoint returns a non-2xx status or times out:
 
 - Xberg makes up to 5 attempts by default. On Pro, `PRO_WEBHOOK_MAX_RETRIES` changes the count.
-- Backoff runs 5 seconds, 30 seconds, 5 minutes, 5 minutes, about 10 minutes in all, and then the delivery is abandoned.
+- On Enterprise, the waits between attempts are 5 seconds, 30 seconds, 5 minutes and 5 minutes, about 10 minutes in all.
+- Pro starts with a 5-second wait and doubles it after each failure, up to 5 minutes. With 5 attempts the waits total about 75 seconds at most, so a receiver that is down for longer than that misses the callback. `job.*` callbacks randomize each wait between half and the full value.
+- After the last attempt the delivery is abandoned.
 - A `4xx` other than `429` is permanent, so retries stop.
 - `429`, `5xx` and connection errors retry until the cap.
 

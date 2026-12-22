@@ -28,7 +28,7 @@ Fetch extracted content from `GET /v1/jobs/{id}/result` after the job completes.
 
 ## Xberg Pro
 
-Pro packages the API and worker pool in one container image. Deploy it alongside PostgreSQL and your object storage.
+Pro packages the API and worker pool in one container image. Deploy it alongside PostgreSQL 18 or newer (with pgvector 0.8.0 or newer) and your object storage.
 
 - **Dispatch.** Jobs run in-process against a bounded worker pool, with no message bus.
 - **State.** PostgreSQL holds job metadata, projects, API keys and the audit log. It also stores RAG chunks and vectors through pgvector.
@@ -41,7 +41,7 @@ The container serves the REST API, web console and metrics. Pro defaults to one 
 
 ## Xberg Enterprise
 
-Enterprise splits the work across independent services on your Kubernetes cluster, around a PostgreSQL data store and a NATS JetStream message bus.
+Enterprise splits the work across independent services on your Kubernetes cluster, around a PostgreSQL 18 or newer data store and a NATS JetStream message bus.
 
 | Service          | Role                                                                                                                                    |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -62,7 +62,7 @@ A shared result cache gives fast reads on `GET /v1/jobs/{id}`, while PostgreSQL 
 
 ## Crawling
 
-Submit URLs, bytes or both to `POST /v1/extract`. The worker fetches URLs with [crawlberg](https://docs.crawlberg.xberg.io), converts HTML with [html-to-markdown](https://github.com/xberg-io/html-to-markdown) and then extracts. Crawled documents either persist or fan out as child extraction jobs, depending on `crawl_config.save`. See [Crawling](/guides/crawling/) and the [pipeline](/concepts/pipeline/).
+Submit URLs, bytes or both to `POST /v1/extract`. The worker fetches URLs with [crawlberg](https://docs.crawlberg.xberg.io), converts HTML with [html-to-markdown](https://github.com/xberg-io/html-to-markdown) and then extracts. `crawl_config.output_mode` decides whether crawled pages are only stored or fan out as child extraction jobs. See [Crawling](/guides/crawling/) and the [pipeline](/concepts/pipeline/).
 
 ## Tier comparison
 

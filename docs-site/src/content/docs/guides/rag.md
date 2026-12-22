@@ -84,7 +84,7 @@ Pro runs ingest, reindex and migration in-process, bounded by `PRO_RAG_MAX_CONCU
 ## Limits and errors
 
 - `embedding_dim` is 1 to 2000, `top_k` is 1 to 200 and `candidate_multiplier` is 1 to 20.
-- Retrieval answers `501` when the collection's reranker is unavailable, and `503` when the per-project retrieve limiter is unavailable.
+- Retrieval answers `501` when the collection's reranker is unavailable, and `503` when the project's concurrent retrieve limit is reached.
 - Every `/v1/rag/*` request answers `404` with `rag.disabled` while an operator has switched RAG off.
 
 The full list of error codes is in [RAG errors](/reference/rag-errors/).

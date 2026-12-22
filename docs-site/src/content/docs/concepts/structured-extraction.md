@@ -22,7 +22,7 @@ Typical uses:
 
 ## Curated presets
 
-Curated presets such as `invoice` use the deployment's vision model. Before you submit those jobs, configure the worker with `GEMINI_API_KEY` for Gemini or `VERTEXAI_PROJECT` for Vertex AI. Without that client, an accepted preset job ends as `failed` with an error that names the missing provider setting, instead of returning a plain extraction. Plain extraction and custom schemas with an explicit `llm` keep their normal routing. See [Presets](/guides/presets/).
+Curated presets such as `invoice`, saved presets and inline schemas without an `llm` run on a model that the deployment configures. On Pro, see the [structured extraction settings](/reference/pro-configuration/#structured-extraction). Without a usable model, Pro refuses the request with `400`, and `GET /healthz` reports the state under `structured_extraction`. On Enterprise, configure the worker's provider, for example `GEMINI_API_KEY` or `VERTEXAI_PROJECT`. A request with its own `structured_extraction.llm` uses that model. See [Presets](/guides/presets/).
 
 ## How to use it
 

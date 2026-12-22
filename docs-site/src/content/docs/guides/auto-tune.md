@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-**Available in:** Pro, Enterprise. Requires a valid Pro license.
+**Available in:** Pro, Enterprise. Requires a valid license.
 
 Auto-tune finds the best extraction settings for your documents by testing them against ground truth you supply.
 
@@ -13,7 +13,7 @@ It sweeps settings, such as OCR backends and their options, over sample document
 
 ## Enable auto-tune
 
-A valid license grants the feature, and it is on by default. Operators can switch it off with `PRO_AUTO_TUNE_ENABLED=false`, which makes every `/v1/auto-tune` and `/v1/tuning-profiles` request answer `404` with `auto_tune.disabled`. A run with `structured` ground truth also needs a configured structured-extraction model, and the request is refused up front without one.
+On Pro, a valid license grants the feature, and it is on by default. Operators can switch it off with `PRO_AUTO_TUNE_ENABLED=false`, which makes every `/v1/auto-tune` and `/v1/tuning-profiles` request answer `404` with `auto_tune.disabled`. A run with `structured` ground truth also needs a configured structured-extraction model, and the request is refused up front without one.
 
 ## Check what the deployment can search
 
@@ -71,7 +71,7 @@ The result holds the leaderboard and the winning configuration. Promotion writes
 
 ## Limits and errors
 
-These variables cap what one run can consume. A submission above the admission limits, such as the active-run limit, answers `429`. Raise the limits only with the memory and CPU to match. `GET /v1/auto-tune/{id}/result` answers `409` until the run has completed, and also when it failed, so poll the run first.
+These Pro variables cap what one run can consume. A submission above the active-run limit answers `429`, and one with more documents than allowed answers `400`. Raise the limits only with the memory and CPU to match. `GET /v1/auto-tune/{id}/result` answers `409` until the run has completed, and also when it failed, so poll the run first.
 
 | Variable                            | Default | Meaning                                                                         |
 | ----------------------------------- | ------- | ------------------------------------------------------------------------------- |
@@ -84,3 +84,5 @@ These variables cap what one run can consume. A submission above the admission l
 | `PRO_AUTO_TUNE_HELD_OUT_FRACTION`   | 0.3     | With `routing`, the share of documents held out to validate per-document routes |
 
 The search ladder itself, the structured set of settings to explore, lives in the optional TOML file at `XBERG_PRO_CONFIG_FILE`. Environment variables win over the file. See [Pro configuration](/reference/pro-configuration/#auto-tune).
+
+Enterprise reads the same kind of limits from `AUTOTUNE_MAX_CONCURRENCY` (default 8), `AUTOTUNE_MAX_TRIALS` (64), `AUTOTUNE_MAX_DOCUMENTS` (50), `AUTOTUNE_MAX_ACTIVE_JOBS` (3), `AUTOTUNE_MAX_WALL_CLOCK_SECS` (3600) and `AUTOTUNE_TOLERANCE` (0.01).

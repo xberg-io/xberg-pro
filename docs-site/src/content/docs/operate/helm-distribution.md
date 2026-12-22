@@ -50,6 +50,8 @@ expected=$(jq -r --arg chart "$chart" '.charts[]|select(.name==$chart)|.sha256' 
 jq -er '.images' release.json > release-images.json
 ```
 
+A release can contain both charts or only one of them. `release.json` lists the charts it holds, so set `chart` to one of those.
+
 The script does five things:
 
 1. Downloads the manifest, the public key and the Cosign bundle.
@@ -70,7 +72,7 @@ A chart built from a source checkout has empty first-party tags and digests, so 
 
 ## Install the verified archive
 
-Both charts default to a customer-provided PostgreSQL (`postgresql.enabled=false`). Configure its connection URLs and the required Kubernetes Secrets using the guide for your product:
+Both charts default to a customer-provided PostgreSQL 18 or newer. Configure its connection URLs and the required Kubernetes Secrets using the guide for your product:
 
 - [Xberg Pro on Kubernetes](/start/pro-helm/)
 - [Xberg Enterprise on Kubernetes](/start/enterprise-helm/)

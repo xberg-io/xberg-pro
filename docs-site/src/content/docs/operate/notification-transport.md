@@ -35,8 +35,8 @@ With the bundled NATS, the chart's provisioning Job creates the stream and consu
 With an external broker (`nats.enabled=false`), the broker must carry the same permissions the chart renders, and the stream must exist before replicated startup. The API image provides two offline commands that take the provisioning manifest the chart renders:
 
 ```sh
-api --render-nats-policy /etc/xberg-nats/provisioning.json
-NATS_URL="$NATS_URL" api --bootstrap-nats /etc/xberg-nats/provisioning.json
+/app/api --render-nats-policy /etc/xberg-nats/provisioning.json
+NATS_URL="$NATS_URL" /app/api --bootstrap-nats /etc/xberg-nats/provisioning.json
 ```
 
 The first prints the permissions to apply to your broker. The second needs the bootstrap identity and creates the `notifications-protected` stream and its durable consumer. Runtime identities can only inspect these resources, not create them.

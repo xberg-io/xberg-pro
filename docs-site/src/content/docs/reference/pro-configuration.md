@@ -38,7 +38,9 @@ Use different logins for the two database URLs. Do not use the role administrato
 
 ### Database roles and upgrades
 
-Pro supports PostgreSQL 15 to 18. A bring-your-own server needs four roles:
+Pro requires PostgreSQL 18 or newer with pgvector (the `vector` extension) 0.8.0 or newer. The chart's migrations and Pro itself refuse an older server. Upgrade PostgreSQL before you upgrade Xberg; see [Upgrades](/operate/upgrades/).
+
+A bring-your-own server needs four roles:
 
 - **Application login** (`DATABASE_URL`): a member of `xberg_application`. Membership selects the row-level security policies. It grants no table privileges, which the bootstrap sets directly.
 - **Maintenance login** (`MAINTENANCE_DATABASE_URL`): an unprivileged login that is a member of `xberg_maintenance`.
@@ -107,13 +109,14 @@ See [GCS credentials for custom endpoints](/operate/storage/#gcs-credentials-for
 
 See [Authentication](/concepts/authentication/) for how API keys, the bootstrap admin key and web console sign-in fit together.
 
-| Variable                | Default    | Description                                                                                                                                                                               |
-| ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `XBERG_ADMIN_KEY`       | none       | Bearer token for control-plane requests such as preset management and the audit log. Without it, control endpoints return `401`. Use the `kz_` prefix.                                    |
-| `PRO_AUTH_MODE`         | `required` | `required` enforces API keys and, when configured, OIDC sign-in. `disabled` serves one unauthenticated local workspace. Use `disabled` only for evaluation and restrict network access.   |
-| `SESSION_COOKIE_SECURE` | `true`     | Send the web console session cookie over HTTPS only. Set `false` only for a plain-HTTP evaluation. Pro logs a warning while it is off.                                                    |
-| `PRO_RAG_ENABLED`       | `true`     | Start the RAG runtime at boot. `false` makes every `/v1/rag/*` request return `404` with `rag.disabled`. A valid license grants RAG, so this saves startup cost and does not gate access. |
-| `PRO_AUTO_TUNE_ENABLED` | `true`     | Start the auto-tune runtime at boot. `false` makes `/v1/auto-tune` and `/v1/tuning-profiles` return `404` with `auto_tune.disabled`.                                                      |
+| Variable                           | Default    | Description                                                                                                                                                                               |
+| ---------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `XBERG_ADMIN_KEY`                  | none       | Bearer token for control-plane requests such as preset management and the audit log. Without it, control endpoints return `401`. Use the `kz_` prefix.                                    |
+| `PRO_AUTH_MODE`                    | `required` | `required` enforces API keys and, when configured, OIDC sign-in. `disabled` serves one unauthenticated local workspace. Use `disabled` only for evaluation and restrict network access.   |
+| `SESSION_COOKIE_SECURE`            | `true`     | Send the web console session cookie over HTTPS only. Set `false` only for a plain-HTTP evaluation. Pro logs a warning while it is off.                                                    |
+| `PRO_RAG_ENABLED`                  | `true`     | Start the RAG runtime at boot. `false` makes every `/v1/rag/*` request return `404` with `rag.disabled`. A valid license grants RAG, so this saves startup cost and does not gate access. |
+| `PRO_AUTO_TUNE_ENABLED`            | `true`     | Start the auto-tune runtime at boot. `false` makes `/v1/auto-tune` and `/v1/tuning-profiles` return `404` with `auto_tune.disabled`.                                                      |
+| `PRO_ROOM_PUBLIC_METADATA_ENABLED` | `false`    | Serve the metadata of explicitly approved data rooms to anonymous visitors. Needs a Standard singleton with filesystem storage and configured sign-in.                                    |
 
 ### Web console sign-in with OIDC
 
@@ -130,6 +133,8 @@ The bootstrap API key authenticates REST requests. Human web console access need
 | `PRO_ALLOWED_EMAIL_DOMAINS` | empty   | Comma-separated email domains allowed to sign in.                                                                                                                      |
 | `PRO_ADMIN_EMAILS`          | empty   | Comma-separated instance admins. No first sign-in becomes admin. With this empty, only `XBERG_ADMIN_KEY` reaches the control plane, and Pro logs a warning at startup. |
 | `OIDC_HTTP_TIMEOUT_SECS`    | 5       | Timeout for each discovery and JWKS request, 1 to 120. Raise it for a slow identity provider or egress proxy.                                                          |
+
+Named data room invitations are also off by default. They need a Standard singleton with filesystem storage and verified OIDC sign-in, and a maintenance grant rather than a runtime variable. On Helm, set `migrations.namedRoomInvitationExecute: true` and run the normal maintenance upgrade. With Compose, set `PRO_NAMED_ROOM_INVITATION_EXECUTE=true` when you run the `db-bootstrap` service, and keep it set for later runs.
 
 Register a public OIDC client with the authorization-code flow and PKCE at your identity provider. Register the web console's exact `/auth/callback` URL as an allowed redirect. The issuer must be reachable from both the browser and Pro, and must allow the web console origin.
 
@@ -248,11 +253,11 @@ A rejected request returns `429 rate_limited` with `Retry-After` in seconds. See
 
 ### Webhooks and crawling
 
-| Variable                        | Default | Description                                                                                                           |
-| ------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
-| `PRO_WEBHOOK_MAX_RETRIES`       | 5       | Delivery attempts, 1 to 10. The first attempt is immediate. The retries wait 5 s, 30 s, 5 min and 5 min, plus jitter. |
-| `PRO_WEBHOOK_HTTP_TIMEOUT_SECS` | 30      | Timeout for one webhook or callback request, 1 to 300. Raise it for a slow receiver.                                  |
-| `CRAWL_WALL_CLOCK_SECS`         | 1500    | Time budget for the page-production phase of one crawl. A crawl that overruns it fails. Must be 300 to 1740.          |
+| Variable                        | Default | Description                                                                                                    |
+| ------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `PRO_WEBHOOK_MAX_RETRIES`       | 5       | Delivery attempts, 1 to 10. The first attempt is immediate. The wait starts at 5 s and doubles up to 5 min.    |
+| `PRO_WEBHOOK_HTTP_TIMEOUT_SECS` | 30      | Timeout for one webhook or callback request, 1 to 300. A value above 30 gives `job.*` callbacks no extra time. |
+| `CRAWL_WALL_CLOCK_SECS`         | 1500    | Time budget for the page-production phase of one crawl. A crawl that overruns it fails. Must be 300 to 1740.   |
 
 ### Fronting Pro with your own proxy
 
@@ -352,22 +357,26 @@ A model on your own endpoint runs the curated-preset path. A saved preset and an
 
 ## Extraction models and limits
 
-| Variable                                 | Default         | Description                                                                                                                                                                                                                              |
-| ---------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `XBERG_DATA_POLICY`                      | `standard`      | `standard` or `extraction_only`. `extraction_only` denies RAG reads and writes. The Helm chart sets it from `dataPolicy`.                                                                                                                |
-| `XBERG_SECURITY_LIMITS_CEILING`          | built-in limits | JSON ceiling for client-supplied `security_limits`, for example `{"max_table_cells": 5000000}`. Omitted fields keep the built-in values. A request can only lower the result. Raise the container memory limit before raising a ceiling. |
-| `XBERG_VLM_OCR_MODEL`                    | unset           | Default model for VLM OCR and image classification, for example `ollama/qwen2.5vl:7b`.                                                                                                                                                   |
-| `XBERG_IMAGE_CLASSIFY`                   | `false`         | Classify images with a vision model. Requires `XBERG_VLM_OCR_MODEL`.                                                                                                                                                                     |
-| `XBERG_STRUCTURED_SCAN_MAX_COVERAGE`     | 0.10            | Text coverage at or below which a page counts as a scan.                                                                                                                                                                                 |
-| `XBERG_STRUCTURED_DIGITAL_MIN_COVERAGE`  | 0.90            | Text coverage at or above which a page counts as digital text.                                                                                                                                                                           |
-| `XBERG_STRUCTURED_DOCX_TEXT_MIN_DENSITY` | 200.0           | Minimum text density for a DOCX to take the text-only path.                                                                                                                                                                              |
-| `XBERG_STRUCTURED_ENABLE_FALLBACK`       | `false`         | Escalate a low-confidence text-only run to vision.                                                                                                                                                                                       |
-| `XBERG_STRUCTURED_FALLBACK_THRESHOLD`    | 0.6             | Confidence below which the fallback escalates.                                                                                                                                                                                           |
-| `XBERG_STRUCTURED_MAX_OUTPUT_TOKENS`     | 8000            | Output-token ceiling per model call.                                                                                                                                                                                                     |
-| `XBERG_STRUCTURED_MAX_INPUT_TOKENS`      | 800000          | Input-token ceiling per model call.                                                                                                                                                                                                      |
-| `XBERG_STRUCTURED_MAX_PARALLEL_CALLS`    | 4               | Parallel model calls per document.                                                                                                                                                                                                       |
-| `XBERG_STRUCTURED_MAX_EXCERPT_CHARS`     | 200000          | Prompt excerpt budget in characters.                                                                                                                                                                                                     |
-| `XBERG_STRUCTURED_MAX_PAGE_EDGE`         | 1568            | Longest edge in pixels of a page image sent to a model. `0` disables downscaling.                                                                                                                                                        |
+| Variable                                 | Default         | Description                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `XBERG_DATA_POLICY`                      | `standard`      | `standard` or `extraction_only`. `extraction_only` denies RAG reads and writes. The Helm chart sets it from `dataPolicy`.                                                                                                                                                                                                  |
+| `XBERG_SECURITY_LIMITS_CEILING`          | built-in limits | JSON ceiling for client-supplied `security_limits`, for example `{"max_table_cells": 5000000}`. Omitted fields keep the built-in values. A request can only lower the result. Raise the container memory limit before raising a ceiling.                                                                                   |
+| `XBERG_VLM_OCR_MODEL`                    | unset           | Default model for VLM OCR and image classification, for example `ollama/qwen2.5vl:7b`.                                                                                                                                                                                                                                     |
+| `XBERG_IMAGE_CLASSIFY`                   | `false`         | Classify images with a vision model. Requires `XBERG_VLM_OCR_MODEL`.                                                                                                                                                                                                                                                       |
+| `XBERG_VLM_AUTO_DETECT`                  | `false`         | Let Pro send low-quality OCR pages to the VLM OCR model. `true` needs `XBERG_VLM_OCR_MODEL` and a Standard singleton. `auto` turns it on only when the host of `XBERG_VLM_OCR_BASE_URL` is named in `PRO_VLM_ENDPOINT_ALLOWLIST`, and the model is a local server's, such as `ollama/`, or `XBERG_VLM_OCR_API_KEY` is set. |
+| `XBERG_VLM_ESCALATION_THRESHOLD`         | 1.0             | OCR quality score, 0 to 1, below which a page escalates. Lower it to cut model calls.                                                                                                                                                                                                                                      |
+| `XBERG_VLM_OCR_BASE_URL`                 | unset           | OpenAI-compatible server for those escalated pages. Read only when `XBERG_VLM_AUTO_DETECT` is `true` or `auto`.                                                                                                                                                                                                            |
+| `XBERG_VLM_OCR_API_KEY`                  | unset           | Key for that server. Keep it in a Secret.                                                                                                                                                                                                                                                                                  |
+| `XBERG_STRUCTURED_SCAN_MAX_COVERAGE`     | 0.10            | Text coverage at or below which a page counts as a scan.                                                                                                                                                                                                                                                                   |
+| `XBERG_STRUCTURED_DIGITAL_MIN_COVERAGE`  | 0.90            | Text coverage at or above which a page counts as digital text.                                                                                                                                                                                                                                                             |
+| `XBERG_STRUCTURED_DOCX_TEXT_MIN_DENSITY` | 200.0           | Minimum text density for a DOCX to take the text-only path.                                                                                                                                                                                                                                                                |
+| `XBERG_STRUCTURED_ENABLE_FALLBACK`       | `false`         | Escalate a low-confidence text-only run to vision.                                                                                                                                                                                                                                                                         |
+| `XBERG_STRUCTURED_FALLBACK_THRESHOLD`    | 0.6             | Confidence below which the fallback escalates.                                                                                                                                                                                                                                                                             |
+| `XBERG_STRUCTURED_MAX_OUTPUT_TOKENS`     | 8000            | Output-token ceiling per model call.                                                                                                                                                                                                                                                                                       |
+| `XBERG_STRUCTURED_MAX_INPUT_TOKENS`      | 800000          | Input-token ceiling per model call.                                                                                                                                                                                                                                                                                        |
+| `XBERG_STRUCTURED_MAX_PARALLEL_CALLS`    | 4               | Parallel model calls per document.                                                                                                                                                                                                                                                                                         |
+| `XBERG_STRUCTURED_MAX_EXCERPT_CHARS`     | 200000          | Prompt excerpt budget in characters.                                                                                                                                                                                                                                                                                       |
+| `XBERG_STRUCTURED_MAX_PAGE_EDGE`         | 1568            | Longest edge in pixels of a page image sent to a model. `0` disables downscaling.                                                                                                                                                                                                                                          |
 
 ### Local models for VLM OCR and LLM reranking
 
@@ -385,6 +394,12 @@ VLM OCR and the LLM reranker share one rule for a model name and its endpoint.
 | `XBERG_MANAGED_LLM_MODEL`    | unset   | Model that a rerank request naming none runs on, for example `mixedbread-ai/mxbai-rerank-xsmall-v1`.                      |
 | `XBERG_MANAGED_LLM_API_KEY`  | unset   | Provider key. Required unless `XBERG_MANAGED_LLM_BASE_URL` is set.                                                        |
 | `XBERG_MANAGED_LLM_BASE_URL` | unset   | Rerank server to call. Required for a local provider such as `infinity`. Its host must pass `PRO_VLM_ENDPOINT_ALLOWLIST`. |
+
+### Preset suggestions
+
+The Playground can use a model you run on Ollama or vLLM to suggest schema edits. It is off until `XBERG_PRESET_SUGGESTION_CONFIG` holds the absolute path of a JSON manifest. Mount the manifest and its tokenizer files with the chart's `extraVolumes` and `extraVolumeMounts`, and set the variable under `configMap`.
+
+The manifest is an object with a `models` array of at most four entries. Each entry has `model`, `endpoint`, `tokenizer_path`, `tokenizer_sha256` and `limits` (`context_tokens`, `chat_template_tokens`, `max_output_tokens`, `max_prompt_bytes`, `max_response_bytes`). `PRO_VLM_ENDPOINT_ALLOWLIST` must name every endpoint host. An invalid manifest, a host that is not listed or a tokenizer that does not match its digest stops startup.
 
 ## Text enrichment
 
@@ -620,9 +635,11 @@ Replace `<version>` with the release you were given, and pin it by digest in pro
 
 ### OCR data and models
 
-The image carries the Tesseract language packs `eng`, `deu`, `fra`, `spa`, `nld`, `kor`, `chi_sim` and `osd` under `TESSDATA_PREFIX`, so OCR in those languages needs no network access. It also carries the pinned classic OCR models (PaddleOCR, Sceptre recognizers and the shared CRAFT detector) in a read-only image layer under `/usr/share/xberg/ocr-models/hub`, so mounting or replacing `/data` does not hide them.
+The image carries the Tesseract language packs `eng`, `deu`, `fra`, `spa`, `nld`, `kor`, `jpn`, `jpn_vert`, `chi_sim` and `osd` under `TESSDATA_PREFIX`, so OCR in those languages needs no network access. It also carries the pinned classic OCR models (PaddleOCR, Sceptre recognizers and the shared CRAFT detector) in a read-only image layer under `/usr/share/xberg/ocr-models/hub`, so mounting or replacing `/data` does not hide them.
 
-Other models download on first use: layout and table detection, embeddings, rerankers and enrichment models. `XBERG_CACHE_DIR` stays `/data/models`, and the image does not redirect `HF_HOME`. Keep these caches on the same persistent volume as `STORAGE_FS_ROOT` and `CACHE_DIR`. The Helm chart mounts `/data` from the StatefulSet's claim, so a restart does not download them again.
+The image also bundles the default local models under `/usr/share/xberg/models`: the layout and table detection models, the `all-MiniLM-L6-v2`, `bge-base-en-v1.5`, `gte-modernbert-base` and `potion-base-8m` embedding models, and the GLiNER medium v2.5 named-entity model. At startup Pro links them into the Hugging Face cache without replacing files already there.
+
+Other local models, such as rerankers and other embedding or named-entity models, download on first use. The image sets `HF_HOME` and `XBERG_CACHE_DIR` to `/data/models`, and the Helm chart sets `HF_HOME` to `/data/rag-models/hf`. Keep these caches on the same persistent volume as `STORAGE_FS_ROOT` and `CACHE_DIR`. The Helm chart mounts `/data` from the StatefulSet's claim, so a restart does not download them again.
 
 For an air-gapped install, copy the models you need onto the `/data` volume from a machine with network access before the first start. A Tesseract language pack outside the bundled set needs network access or the same pre-seeding. See [Air-gapped installs](/operate/air-gapped/).
 

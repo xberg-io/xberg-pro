@@ -46,14 +46,17 @@ Each service also emits two unlabelled process gauges: `process_resident_memory_
 
 ### Database
 
-| Metric                         | Type      | Unit        | Labels                                  | Description                                                         |
-| ------------------------------ | --------- | ----------- | --------------------------------------- | ------------------------------------------------------------------- |
-| `db_connections_active`        | Gauge     | connections | none                                    | Application pool connections in use (legacy, application pool only) |
-| `db_connections_idle`          | Gauge     | connections | none                                    | Application pool idle connections (legacy, application pool only)   |
-| `db_pool_connections_active`   | Gauge     | connections | `pool` (`application` or `maintenance`) | Connections in use, per pool                                        |
-| `db_pool_connections_idle`     | Gauge     | connections | `pool`                                  | Idle connections, per pool                                          |
-| `db_pool_connections_capacity` | Gauge     | connections | `pool`                                  | Configured maximum connections, per pool                            |
-| `db_query_duration_seconds`    | Histogram | seconds     | `query`                                 | Query execution time                                                |
+| Metric                                     | Type      | Unit        | Labels                                             | Description                                                         |
+| ------------------------------------------ | --------- | ----------- | -------------------------------------------------- | ------------------------------------------------------------------- |
+| `db_connections_active`                    | Gauge     | connections | none                                               | Application pool connections in use (legacy, application pool only) |
+| `db_connections_idle`                      | Gauge     | connections | none                                               | Application pool idle connections (legacy, application pool only)   |
+| `db_pool_connections_active`               | Gauge     | connections | `pool` (`application` or `maintenance`)            | Connections in use, per pool                                        |
+| `db_pool_connections_idle`                 | Gauge     | connections | `pool`                                             | Idle connections, per pool                                          |
+| `db_pool_connections_capacity`             | Gauge     | connections | `pool`                                             | Configured maximum connections, per pool                            |
+| `db_pool_checkout_started_total`           | Counter   | count       | `pool`                                             | Connection checkouts started                                        |
+| `db_pool_checkout_completed_total`         | Counter   | count       | `pool`, `result` (`direct`, `waited`, `timed_out`) | Connection checkouts completed                                      |
+| `db_pool_checkout_wait_time_seconds_total` | Counter   | seconds     | `pool`                                             | Total time spent waiting for a connection                           |
+| `db_query_duration_seconds`                | Histogram | seconds     | `query`                                            | Query execution time                                                |
 
 ### NATS messaging (Enterprise)
 
@@ -142,8 +145,8 @@ The log message lands under `fields.message`, not at the top level. No `spans` a
   "level": "INFO",
   "span": {
     "name": "api.get_job",
-    "job_id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
-    "project_id": "01ARZ3NDEKTSV4RRFFQ69G5FAX"
+    "job_id": "7f9c2b1e-4a3d-4c8f-9e2a-1b5d6c7e8f90",
+    "project_id": "3d1a8e64-92b7-4f05-8c3e-6a4f0d2b9c17"
   },
   "fields": {
     "message": "job fetched"
