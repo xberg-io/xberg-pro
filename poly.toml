@@ -1,10 +1,4 @@
-required_version = ">=0.36.0"
-
-[defaults]
-line_length = 120
-line_ending = "lf"
-final_newline = true
-trim_trailing_whitespace = true
+required_version = ">=0.40.0"
 
 [discovery]
 exclude = [
@@ -22,34 +16,11 @@ exclude = [
 stages = ["pre-commit"]
 
 [hooks.builtin]
-lint = { exclude = [
-  "**/node_modules/**",
-  "**/dist/**",
-  "**/.astro/**",
-  "**/pnpm-lock.yaml",
-  "/.ai-rulez/.generated-manifest.json",
-  "/.mcp.json",
-  "/mise-tasks/shared.toml",
-  "/mise-tasks/.shared/**",
-] }
-fmt = { exclude = [
-  "**/node_modules/**",
-  "**/dist/**",
-  "**/.astro/**",
-  "**/pnpm-lock.yaml",
-  "/.ai-rulez/.generated-manifest.json",
-  "/.mcp.json",
-  "/mise-tasks/shared.toml",
-  "/mise-tasks/.shared/**",
-] }
+# The builtins inherit [discovery] exclude. ~keep
+lint = { enabled = true }
+fmt = { enabled = true }
 commit = { stages = ["commit-msg"] }
-file_safety = { exclude = [
-  "**/pnpm-lock.yaml",
-  "/.ai-rulez/.generated-manifest.json",
-  "/.mcp.json",
-  "/mise-tasks/shared.toml",
-  "/mise-tasks/.shared/**",
-] }
+file_safety = { enabled = true }
 
 [engines.typos]
 # typos is opt-in in poly v2; this keeps the v1 default (on).
@@ -97,15 +68,6 @@ preserve_patterns = [
 [per_file_ignores]
 # astro:content is an Astro virtual module typed by generated .astro/ files, which are not committed. ~keep
 "docs-site/src/content.config.ts" = ["TS2307"]
-"e2e/**" = ["comment", "doc-comment"]
-"**/e2e/**" = ["comment", "doc-comment"]
-"test_apps/**" = ["comment", "doc-comment"]
-"**/test_apps/**" = ["comment", "doc-comment"]
-"docs/assets/**" = ["comment", "doc-comment"]
-"**/generated/**" = ["comment", "doc-comment"]
-"**/*.generated.*" = ["comment", "doc-comment"]
-"**/*.g.*" = ["comment", "doc-comment"]
-"**/*.freezed.*" = ["comment", "doc-comment"]
 
 [[hooks.sources]]
 id = "ai-rulez"
