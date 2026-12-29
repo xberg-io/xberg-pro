@@ -10,8 +10,6 @@ Email both maintainers directly:
 - **Na'aman Hirschfeld** — <naaman@xberg.io>
 - **Tobias Perlstein** — <tobias@xberg.io>
 
-You may also use GitHub's [private vulnerability reporting](https://github.com/xberg-io/xberg-pro/security/advisories/new) on this repository, which opens a private channel with the maintainers.
-
 ### What to include
 
 1. A description of the vulnerability and the versions affected.
